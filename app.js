@@ -60,7 +60,7 @@
     const bg = document.createElement('div'); bg.className = 'sheet-bg';
     bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
     document.body.appendChild(bg);
-    const entry = { bg, after: null, remove() { bg.remove(); } };
+    const entry = { bg, after: null, remove() { bg.querySelectorAll('video').forEach(v => v.pause()); bg.remove(); } };
     sheets.push(entry);
     history.pushState({ sheet: sheets.length }, '');
     const close = (after) => { entry.after = typeof after === 'function' ? after : null; if (sheets.includes(entry)) history.back(); };
@@ -166,16 +166,23 @@
     const hour = new Date().getHours();
     const hello = hour < 12 ? 'בוקר טוב' : hour < 17 ? 'צהריים טובים' : hour < 21 ? 'ערב טוב' : 'לילה טוב';
     return `
-      <h2 style="margin-top:4px">${hello}, ${esc(biz().owner || '')} ☀️</h2>
+      <h2 style="margin-top:4px">${hello}${biz().owner ? ', ' + esc(biz().owner) : ''} ☀️</h2>
+      ${!localStorage.getItem('gan_guide_seen') ? `<div class="card guide-hello"><div class="gh-text" data-go="#/guide">👋 חדשה כאן? יש מדריך וסרטוני הסבר קצרים <b>‹</b></div><button class="gh-x" data-act="guideHide" aria-label="סגירה">✕</button></div>` : ''}
       <div class="quick">
-        <button data-act="job"><span>📅</span>עבודה</button>
+        <button data-go="#/gan"><span>🧸</span>גן</button>
         <button data-act="payment"><span>💰</span>תשלום</button>
         <button data-act="client"><span>👪</span>לקוח</button>
-        <button data-act="doc"><span>📄</span>מסמך</button>
+        <button data-act="job"><span>📅</span>עבודה</button>
       </div>
+      ${(() => { const t = todayISO(); const kids = dow(t) === 6 ? [] : ganDay(t); const nS = kids.filter(x => x.length !== 'long').length;
+        return `<h3 style="margin-top:4px">🧸 היום בגן</h3><div class="card gan-today" data-go="#/gan" style="cursor:pointer">
+          ${kids.length ? `<div class="gt-head"><b>${kids.length} ילדים</b><span class="sub">${nS} קצר · ${kids.length - nS} ארוך</span><span class="gt-go">‹</span></div>
+          <div class="kchips">${kids.map(x => `<span class="kchip ${x.length === 'long' ? 'long' : 'short'}">${esc(x.name)}${x.allergies ? ' ⚠️' : ''}</span>`).join('')}</div>`
+          : '<div class="empty" style="padding:6px">אין ילדים היום</div>'}</div>`; })()}
       ${(() => { const tj = jobs().filter(j => j.date === todayISO() && j.status !== 'cancelled').sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
         const tm = jobs().filter(j => j.date === addDays(todayISO(), 1) && j.status !== 'cancelled').length;
-        return `<h3 style="margin-top:4px">היום ביומן</h3><div class="list">${tj.length ? tj.map(j => jobRow(j)).join('') : '<div class="empty" style="padding:16px">אין עבודות היום</div>'}</div>
+        if (!tj.length && !tm) return '';
+        return `<h3 style="margin-top:4px">היום ביומן השמרטפות</h3><div class="list">${tj.length ? tj.map(j => jobRow(j)).join('') : '<div class="empty" style="padding:16px">אין עבודות היום</div>'}</div>
           ${tm ? `<div class="hint" data-go="#/journal?d=${addDays(todayISO(), 1)}" style="cursor:pointer;margin-top:-4px">מחר: ${tm} עבודות ‹</div>` : ''}`; })()}
       <div class="grid2">
         <div class="stat mint"><div class="label">הכנסה ב${esc(monthName(mk).split(' ')[0])}</div><div class="value">${money(monthIncome)}</div></div>
@@ -260,6 +267,7 @@
       </div>
       ${(c.children || []).length ? `<h3>הילדים</h3><div class="card">${c.children.map(k => `
         <div style="padding:6px 0;border-bottom:1px dashed var(--line)"><b>${esc(k.name || '')}</b> ${k.birth ? `<span class="badge">${esc(ageText(k.birth))}</span>` : ''}
+          ${kidSchedule(k)}
           ${k.allergies ? `<div class="sub">⚠️ אלרגיות: ${esc(k.allergies)}</div>` : ''}${k.medical ? `<div class="sub">💊 ${esc(k.medical)}</div>` : ''}${k.notes ? `<div class="sub">${esc(k.notes)}</div>` : ''}</div>`).join('')}</div>` : ''}
       ${c.notes ? `<h3>הערות</h3><div class="card" style="white-space:pre-wrap">${esc(c.notes)}</div>` : ''}
       <div class="seg" style="margin-top:14px"><button class="${tab === 'moves' ? 'on' : ''}" data-tab="moves">תשלומים וחיובים</button><button class="${tab === 'docs' ? 'on' : ''}" data-tab="docs">מסמכים (${docs.length})</button></div>
@@ -348,18 +356,76 @@
 
   views.more = () => `
     <div class="list">
-      ${[['#/docs', '📄', 'מסמכים'], ['#/workers', '👩‍🍼', 'עובדות'], ['#/reports', '📊', 'דוחות וסיכום שנתי'], ['#/prices', '💲', 'מחירון'], ['business', '🏠', 'פרטי העסק'], ['messages', '💬', 'תבניות הודעה'], ['docTemplates', '📜', 'תבניות מסמכים'],
+      ${[['#/guide', '📖', 'מדריך וסרטוני הסבר'], ['ganSettings', '🧸', 'מחירון ושעות הגן'], ['#/journal', '📅', 'יומן שמרטפות ועבודות'], ['#/docs', '📄', 'מסמכים'], ['#/workers', '👩‍🍼', 'עובדות'], ['#/reports', '📊', 'דוחות וסיכום שנתי'], ['#/prices', '💲', 'מחירון שמרטפות ושירותים'], ['business', '🏠', 'פרטי העסק'], ['messages', '💬', 'תבניות הודעה'], ['docTemplates', '📜', 'תבניות מסמכים'],
         ['waPref', '📱', 'וואטסאפ ברירת מחדל'], ['mailSettings', '✉️', 'שליחת מייל ישירה'], ['backup', '💾', 'גיבוי לגוגל דרייב'], ['import', '📥', 'ייבוא לקוחות (מחשבונית ירוקה / אקסל)'], ['export', '📤', 'ייצוא לאקסל'], ['members', '👥', 'מי מורשה להיכנס'],
         ['greenInvoice', '🟢', 'פתיחת חשבונית ירוקה']].map(([a, i, l]) =>
         `<div class="row" ${a.startsWith('#') ? `data-go="${a}"` : `data-act="${a}"`}><div style="font-size:22px">${i}</div><div class="main"><div class="title">${l}</div></div><div class="end">‹</div></div>`).join('')}
     </div>
     <div class="list"><div class="row" data-act="syncNow"><div style="font-size:22px">🔄</div><div class="main"><div class="title">סנכרון עכשיו</div><div class="sub" id="syncInfo"></div></div></div>
       <div class="row" data-act="logout"><div style="font-size:22px">🚪</div><div class="main"><div class="title">התנתקות</div><div class="sub" id="whoami"></div></div></div></div>
-    <p class="hint" style="text-align:center">ניהול הגן · גרסה 3.0</p>`;
+    <p class="hint" style="text-align:center">ניהול הגן · גרסה 4.0</p>`;
   function mountMore(el) {
     S.session().then(s => { const w = $('#whoami', el); if (w && s) w.textContent = s.user.email; });
     const st = S.status(); const i = $('#syncInfo', el);
     if (i) i.textContent = st.at ? 'סונכרן לאחרונה: ' + new Date(st.at).toLocaleString('he-IL') : (st.error || '');
+  }
+
+  // ---------- מדריך וסרטונים ----------
+  const guide = () => window.GAN_GUIDE && Array.isArray(window.GAN_GUIDE.categories) ? window.GAN_GUIDE : null;
+  const plain = h => String(h ?? '').replace(/<[^>]*>/g, '');
+  views.guide = (q) => {
+    const G = guide(); const search = (q.get('q') || '').trim();
+    if (!G) return `<div class="card empty">המדריך עוד לא נטען. נסו שוב בעוד רגע, או בדקו את החיבור לאינטרנט.</div>`;
+    const vids = G.videos || {}; const needle = search.toLowerCase();
+    const match = t => !needle || [t.title, t.intro, ...(t.steps || []).map(plain), ...(t.tips || []).map(plain)].join(' ').toLowerCase().includes(needle);
+    const cats = G.categories.map(c => ({ c, topics: (c.topics || []).filter(match) })).filter(x => x.topics.length);
+    const topicHtml = t => { const v = t.video && vids[t.video] ? t.video : null; return `
+      <details class="gtopic" id="gt-${esc(t.id)}"${search ? ' open' : ''}>
+        <summary><span class="gt-title">${esc(t.title)}</span>${v ? '<span class="gt-badge">🎬</span>' : ''}<span class="gt-chev">‹</span></summary>
+        <div class="gt-body">
+          ${t.intro ? `<p class="gt-intro">${esc(t.intro)}</p>` : ''}
+          ${(t.steps || []).length ? `<ol class="gt-steps">${t.steps.map(s => `<li>${s}</li>`).join('')}</ol>` : ''}
+          ${(t.tips || []).length ? `<div class="gt-tips">${t.tips.map(x => `<div>💡 ${String(x).replace(/^\s*💡\s*/, '')}</div>`).join('')}</div>` : ''}
+          ${v ? `<button class="btn small" data-act="video" data-v="${esc(v)}">▶️ צפייה בסרטון</button>` : ''}
+        </div>
+      </details>`; };
+    return `
+      <input type="search" id="gsearch" placeholder="🔎 חיפוש במדריך" value="${esc(search)}" style="margin-bottom:10px">
+      ${Object.keys(vids).length ? `<h3>🎬 סרטוני הסבר</h3>
+      <div class="vstrip">${Object.entries(vids).map(([id, v]) => `
+        <button class="vcard" data-act="video" data-v="${esc(id)}">
+          <span class="vthumb"><img src="videos/${esc(id)}.jpg" alt="" loading="lazy"><span class="vplay">▶</span></span>
+          <span class="vtitle">${esc(v.title)}</span><span class="vdur">${esc(v.dur || '')}</span>
+        </button>`).join('')}</div>` : ''}
+      ${cats.length ? cats.map(({ c, topics }) => `
+        <section class="gcat">
+          <h2 class="gcat-h"><span>${esc(c.icon || '')}</span>${esc(c.title)}</h2>
+          <div class="gcat-list">${topics.map(topicHtml).join('')}</div>
+        </section>`).join('') : `<div class="card empty">${search ? 'לא נמצאו נושאים מתאימים' : 'המדריך ריק'}</div>`}`;
+  };
+  function mountGuide(el, q) {
+    localStorage.setItem('gan_guide_seen', '1');
+    const s = $('#gsearch', el);
+    if (s) {
+      let t; s.oninput = () => { clearTimeout(t); t = setTimeout(() => { const p = new URLSearchParams(q); p.set('q', s.value); p.delete('t'); history.replaceState(null, '', '#/guide?' + p); render(true); }, 250); };
+      if (q.get('q')) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
+    }
+    const tid = q.get('t');
+    if (tid && !q.get('q')) {
+      const d = $$('details.gtopic', el).find(x => x.id === 'gt-' + tid);
+      if (d) { d.open = true; setTimeout(() => d.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }
+    }
+  }
+  function playVideo(id) {
+    if (!id) return;
+    const G = guide(); const v = (G && G.videos && G.videos[id]) || {};
+    openSheet(`<h2>🎬 ${esc(v.title || 'סרטון הסבר')}</h2>
+      <div class="vplayer"><video src="videos/${esc(id)}.mp4" poster="videos/${esc(id)}.jpg" controls autoplay playsinline preload="auto"></video></div>
+      <p class="hint" style="text-align:center">הסרטון נטען מהאינטרנט – צריך חיבור כדי לצפות בו.</p>
+      <button class="btn secondary block" data-close>סגירה</button>`, (el, close) => {
+      const vid = $('video', el); const p = vid.play(); if (p && p.catch) p.catch(() => {});
+      $('[data-close]', el).onclick = () => close();
+    });
   }
 
   // ---------- טפסים ----------
@@ -393,13 +459,50 @@
         const upd = () => { $('#monthlyBox', el).style.display = kindIn.value === 'monthly' ? '' : 'none'; $('#deductBox', el).style.display = $('[name=absence_policy]', el).value === 'deduct' ? '' : 'none'; };
         $$('#kindSeg button', el).forEach(b => b.onclick = () => { $$('#kindSeg button', el).forEach(x => x.classList.remove('on')); b.classList.add('on'); kindIn.value = b.dataset.k; upd(); });
         $('[name=absence_policy]', el).onchange = upd; upd();
-        const kidHtml = (k = {}) => `<div class="child-box"><div class="inline"><label class="f"><span>שם הילד/ה</span><input data-f="name" value="${esc(k.name || '')}"></label>
+        const collect = sel => $$(sel + ' .child-box', el).map(b => { const o = {}; $$('[data-f]', b).forEach(i => o[i.dataset.f] = i.value.trim()); return o; });
+        const kidHtml = (k = {}) => { const mode = k.mode || (k.name ? 'none' : 'fixed'); const days = kidDays(k); const len = k.length === 'long' ? 'long' : 'short';
+          return `<div class="child-box"><input type="hidden" data-f="id" value="${esc(k.id || '')}">
+          <div class="inline"><label class="f"><span>שם הילד/ה</span><input data-f="name" value="${esc(k.name || '')}"></label>
           <label class="f"><span>תאריך לידה</span><input data-f="birth" type="date" value="${esc(k.birth || '')}"></label></div>
+          <div class="kid-gan">
+            <div class="inline"><label class="f"><span>בגן</span><select data-f="mode">${Object.entries(GAN_MODES).map(([m, l]) => `<option value="${m}" ${mode === m ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+              <label class="f kd-len"><span>אורך היום</span><select data-f="length">${Object.entries(LEN).map(([m, l]) => `<option value="${m}" ${len === m ? 'selected' : ''}>יום ${l}</option>`).join('')}</select></label></div>
+            <div class="kd-days"><span class="kd-lbl">ימים בשבוע</span><div class="daypills">${DAY_LET.map((l, i) => `<button type="button" class="dpill ${days.includes(i) ? 'on' : ''}" data-wd="${i}">${l}</button>`).join('')}</div>
+              <input type="hidden" data-f="days" value="${esc(days.join(','))}"></div>
+            <div class="kd-price"><label class="f"><span>מחיר חודשי (₪)</span><input data-f="price" inputmode="decimal" value="${esc(k.price ?? '')}"></label>
+              <input type="hidden" data-f="price_manual" value="${k.price_manual ? '1' : ''}"><div class="hint kd-hint"></div></div>
+          </div>
           <label class="f"><span>אלרגיות</span><input data-f="allergies" value="${esc(k.allergies || '')}"></label>
           <label class="f"><span>תרופות / רפואי</span><input data-f="medical" value="${esc(k.medical || '')}"></label>
           <label class="f"><span>הערות</span><input data-f="notes" value="${esc(k.notes || '')}"></label>
-          <button type="button" class="btn danger small" data-rm style="margin-bottom:10px">הסרה</button></div>`;
-        const addKid = k => { const d = document.createElement('div'); d.innerHTML = kidHtml(k); const box = d.firstElementChild; $('[data-rm]', box).onclick = () => box.remove(); $('#kids', el).appendChild(box); };
+          <button type="button" class="btn danger small" data-rm style="margin-bottom:10px">הסרה</button></div>`; };
+        const syncMonthly = () => {
+          const sum = collect('#kids').filter(k => k.name && k.mode === 'fixed').reduce((s, k) => s + num(k.price), 0);
+          const h = $('#autoMonthly', el);
+          if (sum > 0) {
+            kindIn.value = 'monthly'; $$('#kindSeg button', el).forEach(x => x.classList.toggle('on', x.dataset.k === 'monthly'));
+            $('[name=monthly_amount]', el).value = sum; upd();
+            h.textContent = `🧸 מחושב אוטומטית: סכום המחירים של הילדים הקבועים בגן (${money(sum)})`; h.style.display = '';
+          } else h.style.display = 'none';
+        };
+        const wireKid = box => {
+          const $b = s => $(s, box); const price = $b('[data-f=price]'), manual = $b('[data-f=price_manual]');
+          const refresh = () => {
+            const mode = $b('[data-f=mode]').value; const n = $b('[data-f=days]').value.split(',').filter(Boolean).length; const len = $b('[data-f=length]').value;
+            $b('.kd-days').style.display = mode === 'fixed' ? '' : 'none'; $b('.kd-price').style.display = mode === 'fixed' ? '' : 'none';
+            $b('.kd-len').style.visibility = mode === 'none' ? 'hidden' : '';
+            const r = rateFor(n, len);
+            if (mode === 'fixed' && !manual.value) price.value = r || '';
+            $b('.kd-hint').textContent = !n ? 'בוחרים את הימים שהילד/ה מגיע/ה' : r ? `לפי הטבלה (${n} ${n === 1 ? 'יום' : 'ימים'}, ${LEN[len]}): ${money(r)}${manual.value && num(price.value) !== r ? ' · הוזן מחיר אחר' : ''}` : 'אין מחיר בטבלה – ממלאים ב"מחירון ושעות הגן"';
+            syncMonthly();
+          };
+          $$('[data-wd]', box).forEach(b => b.onclick = () => { b.classList.toggle('on'); $b('[data-f=days]').value = $$('[data-wd].on', box).map(x => x.dataset.wd).join(','); refresh(); });
+          $b('[data-f=mode]').onchange = refresh; $b('[data-f=length]').onchange = refresh;
+          price.oninput = () => { manual.value = price.value.trim() ? '1' : ''; refresh(); };
+          refresh();
+        };
+        const addKid = k => { const d = document.createElement('div'); d.innerHTML = kidHtml(k); const box = d.firstElementChild; $('[data-rm]', box).onclick = () => { box.remove(); syncMonthly(); }; $('#kids', el).appendChild(box); wireKid(box); };
+        $('#monthlyBox', el).insertAdjacentHTML('afterbegin', '<p class="hint" id="autoMonthly" style="display:none"></p>');
         kids.forEach(addKid); $('#addKid', el).onclick = () => addKid();
         const prices = S.all('gan_prices');
         const cpHtml = (p = {}) => `<div class="child-box"><label class="f"><span>שירות</span><input data-f="name" list="priceNames" value="${esc(p.name || '')}"></label>
@@ -409,11 +512,19 @@
         const addCp = p => { const d = document.createElement('div'); d.innerHTML = cpHtml(p); const box = d.firstElementChild; $('[data-rm]', box).onclick = () => box.remove(); $('#cps', el).appendChild(box); };
         $('#cps', el).insertAdjacentHTML('beforebegin', `<datalist id="priceNames">${prices.map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>`);
         cp.forEach(addCp); $('#addCp', el).onclick = () => addCp();
-        const collect = sel => $$(sel + ' .child-box', el).map(b => { const o = {}; $$('[data-f]', b).forEach(i => o[i.dataset.f] = i.value.trim()); return o; });
         form.onsubmit = e => {
           e.preventDefault(); const f = formData(form);
+          const orig = {}; (c.children || []).forEach(k => { if (k.id) orig[k.id] = k; });
+          const children = collect('#kids').filter(k => k.name).map(k => {
+            const o = { ...(orig[k.id] || {}), ...k, id: k.id || S.uuid(), price_manual: !!k.price_manual };
+            o.price = o.mode === 'fixed' && k.price !== '' ? num(k.price) : null;
+            if (o.mode !== 'fixed') o.days = '';
+            return o;
+          });
           const row = { ...c, ...f, monthly_amount: f.monthly_amount ? num(f.monthly_amount) : null, absence_deduct: f.absence_deduct ? num(f.absence_deduct) : null,
-            children: collect('#kids').filter(k => k.name), custom_prices: collect('#cps').filter(p => p.name).map(p => ({ ...p, amount: num(p.amount) })) };
+            children, custom_prices: collect('#cps').filter(p => p.name).map(p => ({ ...p, amount: num(p.amount) })) };
+          const fixedSum = children.filter(k => k.mode === 'fixed').reduce((s, k) => s + num(k.price), 0);
+          if (fixedSum > 0) { row.kind = 'monthly'; row.monthly_amount = fixedSum; }
           const saved = S.put('gan_clients', row);
           close(() => { toast('הלקוח נשמר ✓'); if (!id) go('#/client/' + saved.id); });
         };
@@ -524,9 +635,10 @@
     const existing = new Set(charges().filter(x => x.month_key === mk).map(x => x.client_id));
     openSheet(`<h2>🗓️ חיוב חודשי · ${monthName(mk)}</h2>
       ${list.length ? `<p class="hint">מסמנים את הלקוחות לחיוב. אפשר לשנות סכום ולהזין ימי היעדרות.</p><form>${list.map(c => {
-        const done = existing.has(c.id);
-        return `<div class="card" data-cid="${c.id}"><label class="check"><input type="checkbox" ${done ? 'disabled' : 'checked'} data-on> <b>${esc(c.name)}</b> ${done ? '<span class="badge mint">כבר חויב</span>' : ''}</label>
-          ${done ? '' : `<div class="inline"><label class="f"><span>סכום חודשי</span><input data-amt inputmode="decimal" value="${esc(c.monthly_amount ?? '')}"></label>
+        const done = existing.has(c.id); const fk = fixedKids(c); const fs = fixedSum(c);
+        return `<div class="card" data-cid="${c.id}"><label class="check" style="margin-bottom:${fk.length ? 2 : 12}px"><input type="checkbox" ${done ? 'disabled' : 'checked'} data-on> <b>${esc(c.name)}</b> ${done ? '<span class="badge mint">כבר חויב</span>' : ''}</label>
+          ${fk.length ? `<div class="hint bill-break">${fk.map(k => `${esc(k.name)} – ${kidDays(k).length} ${kidDays(k).length === 1 ? 'יום' : 'ימים'} ${LEN[k.length] || LEN.short} ${money(kidPrice(k))}`).join(' · ')}</div>` : ''}
+          ${done ? '' : `<div class="inline"><label class="f"><span>סכום חודשי</span><input data-amt inputmode="decimal" value="${esc(fs > 0 ? fs : (c.monthly_amount ?? ''))}"></label>
           ${c.absence_policy === 'deduct' ? `<label class="f"><span>ימי היעדרות (−${money(c.absence_deduct)})</span><input data-abs inputmode="numeric" value="0"></label>` : ''}</div>`}</div>`; }).join('')}
         <div class="actions"><button class="btn" type="submit">יצירת חיובים</button></div></form>`
         : '<div class="empty">אין לקוחות שמוגדרים "קבוע חודשי".</div>'}`,
@@ -840,7 +952,7 @@
 
   function plusMenu() {
     openSheet(`<h2>מה מוסיפים?</h2><div class="menu-grid">
-      <button data-a="payment"><span>💰</span>תשלום</button><button data-a="charge"><span>🧾</span>חיוב</button><button data-a="client"><span>👪</span>לקוח</button>
+      <button data-a="oneoff"><span>🧸</span>יום חד-פעמי</button><button data-a="payment"><span>💰</span>תשלום</button><button data-a="charge"><span>🧾</span>חיוב</button><button data-a="client"><span>👪</span>לקוח</button>
       <button data-a="doc"><span>📄</span>מסמך</button><button data-a="quote"><span>💬</span>הצעת מחיר</button><button data-a="monthly"><span>🗓️</span>חיוב חודשי</button>
       <button data-a="expense"><span>📷</span>הוצאה</button><button data-a="sendPriceList"><span>🖼️</span>מחירון</button><button data-a="msg"><span>📱</span>הודעה</button><button data-a="job"><span>📅</span>עבודה ביומן</button>
     </div>`, (el, close) => $$('[data-a]', el).forEach(b => b.onclick = () => close(() => act(b.dataset.a, {}))));
@@ -885,6 +997,149 @@
       <div class="main"><div class="title" style="${j.status === 'cancelled' ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(clientName(j.client_id))}</div>
         <div class="sub">👤 ${esc(workerName(j.worker_id))}${j.notes ? ' · ' + esc(j.notes) : ''}</div></div>
       <div class="end"><span class="badge ${STATUS_COLOR[j.status] || ''}">${STATUS[j.status] || ''}</span></div></div>`;
+  }
+
+  // ---------- הגן ----------
+  const GAN_DEF = { start: '07:30', short_end: '13:00', long_end: '16:00',
+    rates: { short: { 1: '', 2: '', 3: '', 4: '', 5: '' }, long: { 1: '', 2: '', 3: '', 4: '', 5: '' } }, oneoff: { short: '', long: '' } };
+  const LEN = { short: 'קצר', long: 'ארוך' };
+  const GAN_MODES = { fixed: 'קבוע בגן', oneoff: 'חד-פעמי', none: 'לא בגן' };
+  const DAY_LET = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳'];
+  const DAYS_LBL = { 1: 'יום אחד בשבוע', 2: '2 ימים', 3: '3 ימים', 4: '4 ימים', 5: '5 ימים' };
+  function gan() {
+    const g = S.setting('gan', {}) || {};
+    return { ...GAN_DEF, ...g, rates: { short: { ...GAN_DEF.rates.short, ...((g.rates || {}).short || {}) }, long: { ...GAN_DEF.rates.long, ...((g.rates || {}).long || {}) } },
+      oneoff: { ...GAN_DEF.oneoff, ...(g.oneoff || {}) } };
+  }
+  const kidDays = k => String(k.days ?? '').split(',').filter(x => x !== '').map(Number).filter(n => n >= 0 && n <= 5).sort();
+  const rateFor = (n, len) => n ? num(gan().rates[len === 'long' ? 'long' : 'short'][Math.min(5, n)]) : 0;
+  const kidPrice = k => k.price != null && k.price !== '' ? num(k.price) : rateFor(kidDays(k).length, k.length);
+  const fixedKids = c => (c.children || []).filter(k => k.name && k.mode === 'fixed');
+  const fixedSum = c => fixedKids(c).reduce((s, k) => s + kidPrice(k), 0);
+  const lenEnd = len => len === 'long' ? gan().long_end : gan().short_end;
+  function kidSchedule(k) {
+    if (k.mode === 'fixed') { const d = kidDays(k);
+      return `<div class="sub kid-sched">🧸 ${d.length ? d.map(i => DAY_LET[i]).join(' ') : 'לא נבחרו ימים'} · יום ${LEN[k.length] || LEN.short}${kidPrice(k) ? ' · ' + money(kidPrice(k)) + ' לחודש' : ''}</div>`; }
+    if (k.mode === 'oneoff') return `<div class="sub kid-sched">🧸 חד-פעמי${k.length ? ' · יום ' + LEN[k.length] : ''}</div>`;
+    return '';
+  }
+  // מי בגן ביום מסוים: ילדים קבועים לפי ימי השבוע + ימים חד-פעמיים (חיובים עם gan_length)
+  function ganDay(iso) {
+    const wd = dow(iso); const out = [];
+    if (wd <= 5) clients().forEach(c => fixedKids(c).forEach(k => { if (kidDays(k).includes(wd)) out.push({ c, name: k.name, length: k.length === 'long' ? 'long' : 'short', allergies: k.allergies }); }));
+    charges().filter(x => x.date === iso && x.gan_length).forEach(x => {
+      const c = S.get('gan_clients', x.client_id); const k = (c?.children || []).find(y => y.name === x.child_name);
+      out.push({ c, name: x.child_name || c?.name || 'ילד/ה', length: x.gan_length === 'long' ? 'long' : 'short', allergies: k?.allergies, charge: x });
+    });
+    return out.sort((a, b) => (a.length === b.length ? 0 : a.length === 'short' ? -1 : 1) || a.name.localeCompare(b.name, 'he'));
+  }
+  function ganRow(x) {
+    return `<div class="row" ${x.charge ? `data-act="editCharge" data-id="${x.charge.id}"` : x.c ? `data-go="#/client/${x.c.id}"` : ''}>
+      <div class="avatar ${x.length === 'long' ? 'long' : ''}">${esc(initials(x.name))}</div>
+      <div class="main"><div class="title">${esc(x.name)}${x.allergies ? ' ⚠️' : ''}</div><div class="sub">${esc(x.c?.name || '')}${x.allergies ? ' · אלרגיות: ' + esc(x.allergies) : ''}</div></div>
+      <div class="end"><span class="badge ${x.length === 'long' ? 'lilac' : 'mint'}">${LEN[x.length]} · עד ${esc(lenEnd(x.length))}</span>${x.charge ? '<div style="margin-top:3px"><span class="badge sun">חד-פעמי</span></div>' : ''}</div></div>`;
+  }
+
+  views.gan = (q) => {
+    let d = q.get('d') || todayISO(); const tab = q.get('tab') || 'day';
+    const ws = weekStart(d); const week = [...Array(6)].map((_, i) => addDays(ws, i));
+    const g = gan(); const kids = ganDay(d); const nS = kids.filter(x => x.length === 'short').length;
+    const allFixed = clients().flatMap(c => fixedKids(c));
+    const income = clients().reduce((s, c) => s + fixedSum(c), 0);
+    const nav = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+        <button class="btn secondary small" data-day="${addDays(ws, -7)}">→</button>
+        <b style="flex:1;text-align:center">${fmtDate(ws).slice(0, 5)} – ${fmtDate(addDays(ws, 5))}</b>
+        <button class="btn secondary small" data-day="${addDays(ws, 7)}">←</button>
+        ${d !== todayISO() ? `<button class="btn small" data-day="${todayISO()}">היום</button>` : ''}</div>`;
+    const seg = `<div class="seg"><button class="${tab === 'day' ? 'on' : ''}" data-tab="day">📋 לפי יום</button><button class="${tab === 'week' ? 'on' : ''}" data-tab="week">🗓️ סידור שבועי</button></div>`;
+    let body;
+    if (tab === 'week') {
+      body = `<div class="card roster-card"><table class="roster"><thead><tr><th>יום</th><th>קצר <small>עד ${esc(g.short_end)}</small></th><th>ארוך <small>עד ${esc(g.long_end)}</small></th></tr></thead><tbody>
+        ${week.map(x => { const k = ganDay(x); const chip = y => `<span class="kchip ${y.length}">${esc(y.name)}${y.charge ? ' ✦' : ''}</span>`;
+          return `<tr class="${x === todayISO() ? 'today' : ''}" data-day="${x}" data-tabto="day"><td><b>${DAYS[dow(x)]}</b><div class="sub">${fmtDate(x).slice(0, 5)}</div><span class="rcount">${k.length}</span></td>
+            <td>${k.filter(y => y.length === 'short').map(chip).join('') || '<span class="sub">—</span>'}</td><td>${k.filter(y => y.length === 'long').map(chip).join('') || '<span class="sub">—</span>'}</td></tr>`; }).join('')}
+        </tbody></table><p class="hint" style="margin:8px 0 0">✦ = יום חד-פעמי · לחיצה על יום פותחת את הרשימה שלו</p></div>`;
+    } else {
+      body = `<div class="week six">${week.map(x => { const n = ganDay(x).length;
+          return `<button class="${x === d ? 'on' : ''} ${x === todayISO() ? 'today' : ''}" data-day="${x}"><small>${DAY_LET[dow(x)]}</small><b>${+x.slice(8)}</b><i>${n ? n : ''}</i></button>`; }).join('')}</div>
+        <h3>יום ${dayName(d)}, ${fmtDate(d)}</h3>
+        ${kids.length ? `<div class="card gan-sum"><b>${kids.length} ילדים</b> · ${nS} קצר · ${kids.length - nS} ארוך<div class="sub">פתיחה ${esc(g.start)} · קצר עד ${esc(g.short_end)} · ארוך עד ${esc(g.long_end)}</div></div>` : ''}
+        <div class="list">${kids.length ? kids.map(ganRow).join('') : `<div class="empty">${dow(d) === 6 ? 'שבת – הגן סגור' : 'אין ילדים ביום הזה'}</div>`}</div>`;
+    }
+    return `${nav}${seg}${body}
+      <div class="grid2" style="margin:12px 0">
+        <div class="stat mint"><div class="label">ילדים קבועים</div><div class="value">${allFixed.length}</div></div>
+        <div class="stat lilac"><div class="label">הכנסה חודשית צפויה</div><div class="value">${money(income)}</div></div></div>
+      ${!Object.values(g.rates.short).some(Boolean) && !Object.values(g.rates.long).some(Boolean) ? '<div class="card" data-act="ganSettings" style="cursor:pointer;background:var(--sun-soft)">💲 עוד לא הוגדר מחירון לגן – לחצו כדי למלא מחירים ושעות</div>' : ''}
+      <div class="actions"><button class="btn coral" data-act="oneoff" data-date="${d}">+ יום חד-פעמי</button><button class="btn" data-act="client">+ ילד/ה חדש/ה</button></div>
+      <div class="actions"><button class="btn secondary" data-act="ganSettings">⚙️ מחירון ושעות הגן</button></div>`;
+  };
+
+  function ganSettingsForm() {
+    const g = gan();
+    openSheet(`<h2>🧸 הגדרות ומחירון הגן</h2><form>
+      <h3>שעות</h3>
+      <div class="inline"><label class="f"><span>פתיחה</span><input type="time" name="start" value="${esc(g.start)}"></label>
+        <label class="f"><span>סוף יום קצר</span><input type="time" name="short_end" value="${esc(g.short_end)}"></label>
+        <label class="f"><span>סוף יום ארוך</span><input type="time" name="long_end" value="${esc(g.long_end)}"></label></div>
+      <h3>מחיר חודשי לילד (₪)</h3>
+      <div class="rates"><div class="rh"></div><div class="rh">קצר</div><div class="rh">ארוך</div>
+        ${[1, 2, 3, 4, 5].map(n => `<div class="rl">${DAYS_LBL[n]}</div>
+          <input name="r_short_${n}" inputmode="decimal" value="${esc(g.rates.short[n])}" placeholder="₪">
+          <input name="r_long_${n}" inputmode="decimal" value="${esc(g.rates.long[n])}" placeholder="₪">`).join('')}</div>
+      <h3>יום חד-פעמי (₪ ליום)</h3>
+      <div class="inline"><label class="f"><span>יום קצר</span><input name="o_short" inputmode="decimal" value="${esc(g.oneoff.short)}"></label>
+        <label class="f"><span>יום ארוך</span><input name="o_long" inputmode="decimal" value="${esc(g.oneoff.long)}"></label></div>
+      <p class="hint">💡 המחיר החודשי של כל ילד/ה ממולא אוטומטית מהטבלה לפי מספר הימים בשבוע ואורך היום. אפשר לשנות מחיר לילד/ה מסוים/ת בכרטיס הלקוח.</p>
+      <div class="actions"><button class="btn" type="submit">שמירה</button></div></form>`,
+      (el, close) => {
+        $('form', el).onsubmit = e => {
+          e.preventDefault(); const f = formData($('form', el)); const v = x => x === '' ? '' : num(x);
+          const rates = { short: {}, long: {} };
+          [1, 2, 3, 4, 5].forEach(n => { rates.short[n] = v(f['r_short_' + n]); rates.long[n] = v(f['r_long_' + n]); });
+          S.setSetting('gan', { start: f.start || GAN_DEF.start, short_end: f.short_end || GAN_DEF.short_end, long_end: f.long_end || GAN_DEF.long_end,
+            rates, oneoff: { short: v(f.o_short), long: v(f.o_long) } });
+          close(() => toast('המחירון נשמר ✓'));
+        };
+      });
+  }
+
+  function oneoffForm({ date } = {}) {
+    const g = gan();
+    openSheet(`<h2>🧸 יום גן חד-פעמי</h2><form>
+      <label class="f"><span>לקוח (משפחה)</span><select name="client_id" required>${clientOptions(currentClientId())}</select></label>
+      <label class="f"><span>ילד/ה</span><select name="kid"></select></label>
+      <label class="f" id="newKidBox" style="display:none"><span>שם הילד/ה</span><input name="new_kid"></label>
+      <div class="inline"><label class="f"><span>תאריך</span><input type="date" name="date" required value="${esc(date || todayISO())}"></label>
+        <label class="f"><span>אורך היום</span><select name="len">${Object.entries(LEN).map(([k, l]) => `<option value="${k}">יום ${l} (עד ${esc(lenEnd(k))})</option>`).join('')}</select></label></div>
+      <label class="f"><span>מחיר (₪)</span><input name="amount" inputmode="decimal" required></label>
+      <p class="hint" id="ooHint"></p>
+      <div class="actions"><button class="btn" type="submit">שמירה</button></div></form>`,
+      (el, close) => {
+        const form = $('form', el); const cs = form.client_id, ks = form.kid, amt = form.amount;
+        const fillKids = () => {
+          const c = S.get('gan_clients', cs.value); const list = (c?.children || []).filter(k => k.name);
+          ks.innerHTML = list.map(k => `<option value="${esc(k.name)}">${esc(k.name)}</option>`).join('') + '<option value="__new">+ ילד/ה אחר/ת…</option>';
+          const ok = list.find(k => k.mode === 'oneoff') || list[0]; if (ok) { ks.value = ok.name; if (ok.length && !amt.dataset.touched) form.len.value = ok.length === 'long' ? 'long' : 'short'; }
+          showNew(); price();
+        };
+        const showNew = () => { $('#newKidBox', el).style.display = ks.value === '__new' ? '' : 'none'; };
+        const price = () => { const p = g.oneoff[form.len.value]; if (!amt.dataset.touched) amt.value = p === '' ? '' : num(p);
+          $('#ooHint', el).textContent = p === '' ? 'אין מחיר ליום חד-פעמי במחירון הגן – אפשר לכתוב כאן או למלא ב"מחירון ושעות הגן"' : `לפי המחירון: ${money(p)}`; };
+        cs.onchange = fillKids; ks.onchange = showNew; form.len.onchange = price; amt.oninput = () => { amt.dataset.touched = amt.value ? 1 : ''; };
+        fillKids();
+        form.onsubmit = e => {
+          e.preventDefault(); const f = formData(form);
+          const child = ks.value === '__new' ? f.new_kid : f.kid;
+          if (!child) return toast('כתבו את שם הילד/ה');
+          const c = S.get('gan_clients', f.client_id);
+          if (ks.value === '__new' && c && !(c.children || []).some(k => k.name === child))
+            S.put('gan_clients', { ...c, children: [...(c.children || []), { id: S.uuid(), name: child, mode: 'oneoff', length: f.len }] });
+          S.put('gan_charges', { client_id: f.client_id, date: f.date, amount: num(f.amount), child_name: child, gan_length: f.len,
+            description: `יום גן חד-פעמי (${LEN[f.len]}) · ${child} · ${fmtDate(f.date).slice(0, 5)}` });
+          close(() => { toast('היום החד-פעמי נשמר ✓'); if (location.hash.startsWith('#/gan')) { history.replaceState(null, '', '#/gan?d=' + f.date); render(); } });
+        };
+      });
   }
 
   views.journal = (q) => {
@@ -1247,6 +1502,8 @@
         return openSheet(`<h2>הודעה ל…</h2><select id="mc">${clientOptions()}</select><div class="actions"><button class="btn" id="ok">המשך</button></div>`,
           (el, close) => { $('#ok', el).onclick = () => { const cl = S.get('gan_clients', $('#mc', el).value); if (cl) close(() => compose({ client: cl, key: 'general' })); }; }); }
       case 'job': return jobForm({ date: ds.date || (location.hash.match(/d=(\d{4}-\d\d-\d\d)/) || [])[1], client_id: id || currentClientId() });
+      case 'oneoff': return oneoffForm({ date: ds.date || (location.hash.match(/d=(\d{4}-\d\d-\d\d)/) || [])[1] });
+      case 'ganSettings': return ganSettingsForm();
       case 'jobSheet': return jobSheet(id);
       case 'dupWeek': return dupWeek(ds.ws);
       case 'worker': return workerForm();
@@ -1266,6 +1523,8 @@
       case 'members': return membersForm();
       case 'import': return importForm();
       case 'export': return exportExcel();
+      case 'video': return playVideo(ds.v);
+      case 'guideHide': localStorage.setItem('gan_guide_seen', '1'); return render(true);
       case 'greenInvoice': return window.open(GAN_CONFIG.greenInvoiceUrl, '_blank');
       case 'syncNow': S.sync().then(() => { const st = S.status(); toast(st.kind === 'ok' ? 'מסונכרן ✓' : st.kind === 'offline' ? 'אין אינטרנט – יסונכרן אחר כך' : 'שגיאה: ' + (st.error || '')); }); return;
       case 'logout': return confirmSheet('להתנתק?', 'התנתקות', async () => { await S.sb.auth.signOut(); S.resetLocal(); location.hash = ''; location.reload(); });
@@ -1274,9 +1533,9 @@
   function currentClientId() { const m = location.hash.match(/^#\/client\/([\w-]+)/); return m ? m[1] : undefined; }
 
   // ---------- ניתוב ----------
-  const TABS = [['#/', '🏠', 'בית'], ['#/journal', '📅', 'יומן'], ['#/clients', '👪', 'לקוחות'], ['#/money', '💰', 'כסף'], ['#/more', '⚙️', 'עוד']];
-  const TITLES = { home: 'ניהול הגן', journal: 'יומן', clients: 'לקוחות', client: 'כרטיס לקוח', money: 'כסף', docs: 'מסמכים', prices: 'מחירון', more: 'עוד', workers: 'עובדות', worker: 'כרטיס עובדת', reports: 'דוחות' };
-  const UNDER_MORE = ['docs', 'prices', 'workers', 'worker', 'reports'];
+  const TABS = [['#/', '🏠', 'בית'], ['#/gan', '🧸', 'גן'], ['#/clients', '👪', 'לקוחות'], ['#/money', '💰', 'כסף'], ['#/more', '⚙️', 'עוד']];
+  const TITLES = { home: 'ניהול הגן', gan: 'הגן', journal: 'יומן', clients: 'לקוחות', client: 'כרטיס לקוח', money: 'כסף', docs: 'מסמכים', prices: 'מחירון שמרטפות ושירותים', more: 'עוד', guide: 'מדריך וסרטונים', workers: 'עובדות', worker: 'כרטיס עובדת', reports: 'דוחות' };
+  const UNDER_MORE = ['journal', 'guide', 'docs', 'prices', 'workers', 'worker', 'reports'];
   function parse() {
     const h = location.hash.slice(1) || '/'; const [path, qs] = h.split('?'); const parts = path.split('/').filter(Boolean);
     return { name: parts[0] || 'home', arg: parts[1], q: new URLSearchParams(qs || '') };
@@ -1295,10 +1554,11 @@
     });
     if (name === 'clients') mountClients(main, q);
     if (name === 'more') mountMore(main);
+    if (name === 'guide') mountGuide(main, q);
     $$('[data-tab]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('tab', b.dataset.tab); p.delete('noreceipt'); history.replaceState(null, '', `#/${name}${arg ? '/' + arg : ''}?${p}`); render(); });
     $$('[data-month]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('m', b.dataset.month); history.replaceState(null, '', `#/${name}${arg ? '/' + arg : ''}?${p}`); render(); });
     $$('[data-year]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/reports?y=${b.dataset.year}`); render(); });
-    $$('[data-day]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/journal?d=${b.dataset.day}`); render(); });
+    $$('[data-day]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('d', b.dataset.day); if (b.dataset.tabto) p.set('tab', b.dataset.tabto); history.replaceState(null, '', `#/${name}?${p}`); render(); });
     $$('[data-dkind]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/docs?kind=${b.dataset.dkind}`); render(); });
     if (keepFocus || render.lastName === name + arg) window.scrollTo(0, scroll); else window.scrollTo(0, 0);
     render.lastName = name + arg;
