@@ -2,7 +2,29 @@
 // כל שינוי נשמר מיד בטלפון (localStorage) ונכנס לתור יציאה. הסנכרון דוחף את התור ומושך שינויים מהשרת.
 (function () {
   const TABLES = ['gan_settings', 'gan_clients', 'gan_prices', 'gan_charges', 'gan_payments', 'gan_docs',
-    'gan_workers', 'gan_jobs', 'gan_worker_payments'];
+    'gan_workers', 'gan_jobs', 'gan_worker_payments', 'gan_expenses'];
+  const BUCKET = 'gan-receipts';
+
+  // תור קבצים (צילומי קבלות) ב-IndexedDB: נשמרים בטלפון ועולים לענן כשיש אינטרנט
+  const idb = (() => {
+    let p;
+    const open = () => p = p || new Promise((res, rej) => {
+      const r = indexedDB.open('gan_files', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('q');
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    const tx = async (mode, fn) => {
+      const db = await open();
+      return new Promise((res, rej) => {
+        const t = db.transaction('q', mode); const req = fn(t.objectStore('q'));
+        t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
+      });
+    };
+    return { put: (k, v) => tx('readwrite', s => s.put(v, k)), del: k => tx('readwrite', s => s.delete(k)),
+      keys: () => tx('readonly', s => s.getAllKeys()), get: k => tx('readonly', s => s.get(k)) };
+  })();
+  let filesPending = 0;
+  idb.keys().then(k => { filesPending = k.length; }).catch(() => {});
   const LS = 'gan_v1_';
   const sb = window.supabase.createClient(GAN_CONFIG.supabaseUrl, GAN_CONFIG.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
@@ -58,6 +80,14 @@
     if (!s) return;
     syncing = true; emit();
     try {
+      // 0. קבצים
+      const fkeys = await idb.keys(); filesPending = fkeys.length;
+      for (const k of fkeys) {
+        const blob = await idb.get(k);
+        const { error } = await sb.storage.from(BUCKET).upload(k, blob, { upsert: true, contentType: blob.type || 'image/jpeg' });
+        if (error) throw error;
+        await idb.del(k); filesPending--;
+      }
       // 1. דחיפה
       while (outbox.length) {
         const batch = outbox.slice(0, 50);
@@ -94,11 +124,21 @@
   }
   function stripLocal(r) { const c = { ...r }; delete c.updated_at; return c; }
 
+  async function queueFile(path, blob) { await idb.put(path, blob); filesPending++; emit(); sync(); }
+  async function fileUrl(path) {
+    const local = await idb.get(path).catch(() => null);
+    if (local) return URL.createObjectURL(local);
+    if (!navigator.onLine) return null;
+    const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 3600);
+    return error ? null : data.signedUrl;
+  }
+
   function status() {
-    if (!navigator.onLine) return { kind: 'offline', pending: outbox.length };
-    if (syncing) return { kind: 'syncing', pending: outbox.length };
-    if (lastError) return { kind: 'error', pending: outbox.length, error: lastError };
-    if (outbox.length) return { kind: 'pending', pending: outbox.length };
+    const n = outbox.length + filesPending;
+    if (!navigator.onLine) return { kind: 'offline', pending: n };
+    if (syncing) return { kind: 'syncing', pending: n };
+    if (lastError) return { kind: 'error', pending: n, error: lastError };
+    if (n) return { kind: 'pending', pending: n };
     return { kind: 'ok', pending: 0, at: load('lastSyncAt', null) };
   }
 
@@ -114,6 +154,6 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   setInterval(() => { if (!document.hidden) sync(); }, 60000);
 
-  window.Store = { sb, all, get, put, remove, setting, setSetting, sync, status, uuid, session, resetLocal,
+  window.Store = { sb, all, get, put, remove, setting, setSetting, sync, status, uuid, session, resetLocal, queueFile, fileUrl,
     onChange: fn => { listeners.add(fn); return () => listeners.delete(fn); }, TABLES };
 })();

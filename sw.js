@@ -1,5 +1,5 @@
 // שומר את קבצי האפליקציה בטלפון כדי שתיפתח גם בלי אינטרנט.
-const VERSION = 'gan-v2.0.0';
+const VERSION = 'gan-v3.0.0';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'store.js', 'defaults.js', 'config.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'view.html', 'view.js'];
 

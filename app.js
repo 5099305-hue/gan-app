@@ -119,7 +119,8 @@
     phone = phone ?? client?.phone; email = email ?? client?.email;
     openSheet(`<h2>הודעה ${client ? 'ל' + esc(client.name) : ''}</h2>
       <label class="f"><span>תבנית</span><select name="tpl">${Object.entries(tpls).map(([k, t]) => `<option value="${k}" ${k === key ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select></label>
-      <label class="f"><span>טלפון</span><input name="phone" inputmode="tel" value="${esc(phone || '')}"></label>
+      <div class="inline"><label class="f"><span>טלפון</span><input name="phone" inputmode="tel" value="${esc(phone || '')}"></label>
+        <label class="f"><span>מייל</span><input name="email" type="email" value="${esc(email || '')}"></label></div>
       <label class="f"><span>ההודעה (אפשר לערוך)</span><textarea class="tall" name="text"></textarea></label>
       <div class="actions"><button class="btn wa" data-wa>📱 וואטסאפ</button><button class="btn mail" data-mail>✉️ מייל</button><button class="btn secondary" data-copy>📋 העתק</button></div>`,
       (el, close) => {
@@ -127,8 +128,15 @@
         const set = () => { ta.value = fill(tpls[sel.value].text, allVars()); };
         set(); sel.onchange = set;
         $('[data-wa]', el).onclick = () => { const ph = $('[name=phone]', el).value; close(() => sendWhatsApp(ph, ta.value)); };
-        $('[data-mail]', el).onclick = () => {
-          const to = email || ''; const subj = subject || tpls[sel.value].title + ' – ' + biz().name;
+        $('[data-mail]', el).onclick = async () => {
+          const to = $('[name=email]', el).value.trim(); const subj = subject || tpls[sel.value].title + ' – ' + biz().name;
+          if (prefs().mail_direct && to) {
+            const btn = $('[data-mail]', el); btn.disabled = true; btn.textContent = 'שולח…';
+            const r = await sendDirectMail(to, subj, ta.value);
+            if (r.ok) return close(() => toast('המייל נשלח ✓'));
+            btn.disabled = false; btn.textContent = '✉️ מייל';
+            toast(r.error === 'offline' ? 'אין אינטרנט – פותח טיוטה בג׳ימייל' : 'השליחה הישירה לא הצליחה – פותח טיוטה', 3500);
+          }
           close(() => sendMail(to, subj, ta.value));
         };
         $('[data-copy]', el).onclick = async () => { await navigator.clipboard.writeText(ta.value); toast('ההודעה הועתקה'); };
@@ -178,6 +186,7 @@
         <div class="meter ${pct >= 100 ? 'over' : pct >= 85 ? 'warn' : ''}"><div style="width:${pct}%"></div></div>
         <div class="hint" style="margin:6px 0 0">${pct >= 85 ? '⚠️ מתקרבים לתקרה – כדאי לדבר עם רו״ח' : `נשארו ${money(Math.max(0, ceiling - yearIncome))} עד התקרה`}</div>
       </div>
+      ${backupDue() ? `<div class="card" data-act="backup" style="cursor:pointer;background:var(--lilac-soft)">💾 עבר שבוע מהגיבוי האחרון – לחצו לגיבוי לדרייב</div>` : ''}
       ${noReceipt.length ? `<div class="card" data-go="#/money?tab=payments&noreceipt=1" style="cursor:pointer;background:var(--sun-soft)">🧾 <b>${noReceipt.length}</b> תשלומים עדיין בלי קבלה – לחצו להפקה</div>` : ''}
       <h3>מי חייב כסף</h3>
       <div class="list">${debtors.length ? debtors.slice(0, 8).map(({ c, b }) => `
@@ -299,6 +308,14 @@
           <div class="main"><div class="title">${esc(clientName(c.client_id))}</div><div class="sub">${fmtDate(c.date)} · ${esc(c.description || '')}</div></div>
           <div class="end">${money(c.amount)}</div></div>`).join('') : '<div class="empty">אין חיובים בחודש הזה</div>'}</div>
         <div class="actions"><button class="btn" data-act="charge">+ חיוב</button><button class="btn coral" data-act="monthly" data-m="${mk}">🗓️ חיוב חודשי לקבועים</button></div>`;
+    } else if (tab === 'expenses') {
+      const list = expenses().filter(x => monthKey(x.date) === mk).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      const sum = list.reduce((s, x) => s + num(x.amount), 0);
+      body = `${monthNav}<div class="stat coral" style="margin-bottom:12px"><div class="label">סה״כ הוצאות</div><div class="value">${money(sum)}</div></div>
+        <div class="list">${list.length ? list.map(x => `<div class="row" data-act="expense" data-id="${x.id}"><div style="font-size:22px">${x.photo_path ? '📸' : '🧾'}</div>
+          <div class="main"><div class="title">${esc(x.vendor || EXP_CATS[x.category] || 'הוצאה')}</div><div class="sub">${fmtDate(x.date)} · ${esc(EXP_CATS[x.category] || '')}</div></div>
+          <div class="end debt">${money(x.amount)}</div></div>`).join('') : '<div class="empty">אין הוצאות בחודש הזה</div>'}</div>
+        <div class="actions"><button class="btn coral" data-act="expense">📷 הוצאה חדשה</button><button class="btn secondary" data-go="#/reports">📊 דוחות</button></div>`;
     } else {
       const debtors = clients().map(c => ({ c, b: balance(c.id) })).filter(x => Math.abs(x.b) > 0.009).sort((a, b) => b.b - a.b);
       const total = debtors.filter(x => x.b > 0).reduce((s, x) => s + x.b, 0);
@@ -307,7 +324,7 @@
           <div class="main"><div class="title">${esc(c.name)}</div><div class="sub">${b < 0 ? 'יתרת זכות' : KIND[c.kind] || ''}</div></div>
           <div class="end ${b > 0 ? 'debt' : 'credit'}">${money(Math.abs(b))}</div></div>`).join('') : '<div class="empty">אין חובות פתוחים 🎉</div>'}</div>`;
     }
-    return `<div class="seg">${[['payments', 'תשלומים'], ['charges', 'חיובים'], ['debts', 'חובות']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`;
+    return `<div class="seg">${[['payments', 'תשלומים'], ['charges', 'חיובים'], ['debts', 'חובות'], ['expenses', 'הוצאות']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>${body}`;
   };
 
   views.docs = (q) => {
@@ -331,14 +348,14 @@
 
   views.more = () => `
     <div class="list">
-      ${[['#/docs', '📄', 'מסמכים'], ['#/workers', '👩‍🍼', 'עובדות'], ['#/prices', '💲', 'מחירון'], ['business', '🏠', 'פרטי העסק'], ['messages', '💬', 'תבניות הודעה'], ['docTemplates', '📜', 'תבניות מסמכים'],
-        ['waPref', '📱', 'וואטסאפ ברירת מחדל'], ['import', '📥', 'ייבוא לקוחות (מחשבונית ירוקה / אקסל)'], ['export', '📤', 'ייצוא לאקסל'], ['members', '👥', 'מי מורשה להיכנס'],
+      ${[['#/docs', '📄', 'מסמכים'], ['#/workers', '👩‍🍼', 'עובדות'], ['#/reports', '📊', 'דוחות וסיכום שנתי'], ['#/prices', '💲', 'מחירון'], ['business', '🏠', 'פרטי העסק'], ['messages', '💬', 'תבניות הודעה'], ['docTemplates', '📜', 'תבניות מסמכים'],
+        ['waPref', '📱', 'וואטסאפ ברירת מחדל'], ['mailSettings', '✉️', 'שליחת מייל ישירה'], ['backup', '💾', 'גיבוי לגוגל דרייב'], ['import', '📥', 'ייבוא לקוחות (מחשבונית ירוקה / אקסל)'], ['export', '📤', 'ייצוא לאקסל'], ['members', '👥', 'מי מורשה להיכנס'],
         ['greenInvoice', '🟢', 'פתיחת חשבונית ירוקה']].map(([a, i, l]) =>
         `<div class="row" ${a.startsWith('#') ? `data-go="${a}"` : `data-act="${a}"`}><div style="font-size:22px">${i}</div><div class="main"><div class="title">${l}</div></div><div class="end">‹</div></div>`).join('')}
     </div>
     <div class="list"><div class="row" data-act="syncNow"><div style="font-size:22px">🔄</div><div class="main"><div class="title">סנכרון עכשיו</div><div class="sub" id="syncInfo"></div></div></div>
       <div class="row" data-act="logout"><div style="font-size:22px">🚪</div><div class="main"><div class="title">התנתקות</div><div class="sub" id="whoami"></div></div></div></div>
-    <p class="hint" style="text-align:center">ניהול הגן · גרסה 2.0</p>`;
+    <p class="hint" style="text-align:center">ניהול הגן · גרסה 3.0</p>`;
   function mountMore(el) {
     S.session().then(s => { const w = $('#whoami', el); if (w && s) w.textContent = s.user.email; });
     const st = S.status(); const i = $('#syncInfo', el);
@@ -782,6 +799,31 @@
   }
   async function exportExcel() {
     let X; try { X = await loadXLSX(); } catch (er) { return toast(er.message); }
+    X.writeFile(buildWorkbook(X), `ניהול-הגן-${todayISO()}.xlsx`);
+    localStorage.setItem('gan_last_backup', Date.now());
+  }
+  async function annualExport(y) {
+    let X; try { X = await loadXLSX(); } catch (er) { return toast(er.message); }
+    const wb = X.utils.book_new();
+    const add = (name, rows) => X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows.length ? rows : [{}]), name);
+    const inY = r => (r.date || '').startsWith(y);
+    const pay = payments().filter(inY).sort((a, b) => a.date.localeCompare(b.date)); const exp = expenses().filter(inY).sort((a, b) => a.date.localeCompare(b.date));
+    const months = [...Array(12)].map((_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map(k => {
+      const inc = pay.filter(p => monthKey(p.date) === k).reduce((s, p) => s + num(p.amount), 0); const ex = exp.filter(p => monthKey(p.date) === k).reduce((s, p) => s + num(p.amount), 0);
+      return { 'חודש': monthName(k), 'הכנסות': inc, 'הוצאות': ex, 'רווח': inc - ex };
+    });
+    const tot = months.reduce((s, m) => ({ i: s.i + m['הכנסות'], e: s.e + m['הוצאות'] }), { i: 0, e: 0 });
+    months.push({ 'חודש': 'סה״כ', 'הכנסות': tot.i, 'הוצאות': tot.e, 'רווח': tot.i - tot.e });
+    const b = biz();
+    add('סיכום', [{ 'עסק': b.name, 'מספר עוסק': b.osek, 'שנה': y, 'סה״כ הכנסות': tot.i, 'סה״כ הוצאות': tot.e, 'רווח': tot.i - tot.e, 'תקרת עוסק פטור': num(b.ceiling), 'תשלומים בלי קבלה': pay.filter(p => !p.receipt_done).length }]);
+    add('לפי חודשים', months);
+    add('הכנסות', pay.map(p => ({ 'תאריך': p.date, 'לקוח': clientName(p.client_id), 'סכום': num(p.amount), 'אמצעי': METHODS[p.method], 'מספר קבלה': p.receipt_no || (p.receipt_done ? 'הופקה' : 'חסרה') })));
+    add('הוצאות', exp.map(e => ({ 'תאריך': e.date, 'קטגוריה': EXP_CATS[e.category] || '', 'ספק': e.vendor, 'סכום': num(e.amount), 'יש צילום קבלה': e.photo_path ? 'כן' : 'לא', 'הערות': e.notes })));
+    add('הוצאות לפי קטגוריה', Object.entries(EXP_CATS).map(([k, l]) => ({ 'קטגוריה': l, 'סכום': exp.filter(e => (e.category || 'other') === k).reduce((s, e) => s + num(e.amount), 0) })).filter(r => r['סכום'] > 0));
+    wb.Workbook = { Views: [{ RTL: true }] };
+    X.writeFile(wb, `סיכום-שנתי-${y}.xlsx`);
+  }
+  function buildWorkbook(X) {
     const wb = X.utils.book_new();
     const add = (name, rows) => X.utils.book_append_sheet(wb, X.utils.json_to_sheet(rows.length ? rows : [{}]), name);
     add('לקוחות', clients().map(c => ({ 'שם': c.name, 'טלפון': c.phone, 'מייל': c.email, 'כתובת': c.address, 'סוג': KIND[c.kind], 'ילדים': childNames(c), 'מחיר חודשי': c.monthly_amount, 'יתרה': balance(c.id), 'הערות': c.notes })));
@@ -791,15 +833,16 @@
     add('מסמכים', S.all('gan_docs').map(d => ({ 'תאריך': (d.created_at || '').slice(0, 10), 'סוג': DOC_KINDS[d.kind], 'כותרת': d.title, 'לקוח': clientName(d.client_id), 'סכום': d.total, 'קישור': docUrl(d) })));
     add('עבודות', jobs().sort((a, b) => a.date.localeCompare(b.date)).map(j => ({ 'תאריך': j.date, 'משעה': j.start_time, 'עד': j.end_time, 'לקוח': clientName(j.client_id), 'עובדת': workerName(j.worker_id), 'סטטוס': STATUS[j.status], 'שעות': jobHours(j) || '', 'שכר עובדת': j.status === 'done' && j.worker_id ? jobPay(j) : '', 'הערות': j.notes })));
     add('תשלומים לעובדות', S.all('gan_worker_payments').sort((a, b) => a.date.localeCompare(b.date)).map(p => ({ 'תאריך': p.date, 'עובדת': workerName(p.worker_id), 'סכום': num(p.amount), 'אמצעי': METHODS[p.method], 'הערות': p.notes })));
+    add('הוצאות', expenses().sort((a, b) => a.date.localeCompare(b.date)).map(e => ({ 'תאריך': e.date, 'קטגוריה': EXP_CATS[e.category] || '', 'ספק': e.vendor, 'סכום': num(e.amount), 'יש צילום': e.photo_path ? 'כן' : 'לא', 'הערות': e.notes })));
     wb.Workbook = { Views: [{ RTL: true }] };
-    X.writeFile(wb, `ניהול-הגן-${todayISO()}.xlsx`);
+    return wb;
   }
 
   function plusMenu() {
     openSheet(`<h2>מה מוסיפים?</h2><div class="menu-grid">
       <button data-a="payment"><span>💰</span>תשלום</button><button data-a="charge"><span>🧾</span>חיוב</button><button data-a="client"><span>👪</span>לקוח</button>
       <button data-a="doc"><span>📄</span>מסמך</button><button data-a="quote"><span>💬</span>הצעת מחיר</button><button data-a="monthly"><span>🗓️</span>חיוב חודשי</button>
-      <button data-a="sendPriceList"><span>🖼️</span>מחירון</button><button data-a="msg"><span>📱</span>הודעה</button><button data-a="job"><span>📅</span>עבודה ביומן</button>
+      <button data-a="expense"><span>📷</span>הוצאה</button><button data-a="sendPriceList"><span>🖼️</span>מחירון</button><button data-a="msg"><span>📱</span>הודעה</button><button data-a="job"><span>📅</span>עבודה ביומן</button>
     </div>`, (el, close) => $$('[data-a]', el).forEach(b => b.onclick = () => close(() => act(b.dataset.a, {}))));
   }
 
@@ -1042,6 +1085,149 @@
       });
   }
 
+  // ---------- הוצאות ----------
+  const EXP_CATS = { toys: 'ציוד, צעצועים ויצירה', food: 'מזון וכיבוד', travel: 'נסיעות ודלק', phone: 'טלפון ואינטרנט', software: 'תוכנה והנהלת חשבונות',
+    ads: 'פרסום', insurance: 'ביטוח', training: 'השתלמויות', cleaning: 'חומרי ניקיון', other: 'אחר' };
+  const expenses = () => S.all('gan_expenses');
+  async function compressImage(file) {
+    if (!file.type.startsWith('image/')) return file;
+    const bmp = await createImageBitmap(file).catch(() => null); if (!bmp) return file;
+    const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * s); cv.height = Math.round(bmp.height * s);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    return new Promise(r => cv.toBlob(b => r(b || file), 'image/jpeg', 0.82));
+  }
+  function expenseForm(id) {
+    const x = id ? { ...S.get('gan_expenses', id) } : { id: S.uuid(), date: todayISO(), category: 'toys' };
+    let newFile = null;
+    openSheet(`<h2>${id ? 'עריכת הוצאה' : 'הוצאה חדשה'}</h2><form>
+      <div class="actions" style="margin-top:0"><label class="btn coral" style="flex:1">📷 צילום קבלה<input type="file" accept="image/*" capture="environment" hidden data-file></label>
+        <label class="btn secondary" style="flex:1">🖼️ מהגלריה / קובץ<input type="file" accept="image/*,application/pdf" hidden data-file></label></div>
+      <div id="ph" style="margin:10px 0"></div>
+      <div class="inline"><label class="f"><span>סכום (₪)</span><input name="amount" inputmode="decimal" required value="${esc(x.amount ?? '')}"></label>
+        <label class="f"><span>תאריך</span><input type="date" name="date" required value="${esc(x.date)}"></label></div>
+      <label class="f"><span>קטגוריה</span><select name="category">${Object.entries(EXP_CATS).map(([k, l]) => `<option value="${k}" ${x.category === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>ספק / חנות</span><input name="vendor" value="${esc(x.vendor || '')}"></label>
+      <label class="f"><span>הערות</span><input name="notes" value="${esc(x.notes || '')}"></label>
+      <div class="actions"><button class="btn" type="submit">שמירה</button>${id ? '<button type="button" class="btn danger" id="del">מחיקה</button>' : ''}</div></form>`,
+      (el, close) => {
+        const form = $('form', el); const ph = $('#ph', el);
+        const show = (url, isPdf) => { ph.innerHTML = isPdf ? `<div class="card">📄 קובץ PDF מצורף ${url ? `· <a href="${url}" target="_blank">פתיחה</a>` : ''}</div>`
+          : `<a href="${url}" target="_blank"><img src="${url}" style="max-width:100%;max-height:260px;border-radius:12px;box-shadow:var(--shadow)"></a>`; };
+        if (x.photo_path) { ph.innerHTML = '<div class="hint">טוען צילום…</div>'; S.fileUrl(x.photo_path).then(u => u ? show(u, x.photo_path.endsWith('.pdf')) : (ph.innerHTML = '<div class="hint">הצילום יוצג כשיהיה אינטרנט</div>')); }
+        $$('[data-file]', el).forEach(inp => inp.onchange = async () => {
+          const f = inp.files[0]; if (!f) return;
+          ph.innerHTML = '<div class="hint">מעבד…</div>';
+          newFile = await compressImage(f);
+          show(URL.createObjectURL(newFile), f.type === 'application/pdf');
+        });
+        form.onsubmit = async e => {
+          e.preventDefault(); const f = formData(form);
+          const row = { ...x, date: f.date, amount: num(f.amount), category: f.category, vendor: f.vendor, notes: f.notes };
+          if (newFile) {
+            const ext = newFile.type === 'application/pdf' ? 'pdf' : 'jpg';
+            row.photo_path = `${f.date.slice(0, 4)}/${x.id}-${Date.now()}.${ext}`;
+            await S.queueFile(row.photo_path, newFile);
+          }
+          S.put('gan_expenses', row);
+          close(() => toast('ההוצאה נשמרה ✓'));
+        };
+        if (id) $('#del', el).onclick = () => close(() => confirmSheet('למחוק את ההוצאה?', 'מחיקה', () => { S.remove('gan_expenses', id); toast('נמחק'); }));
+      });
+  }
+
+  // ---------- דוחות ----------
+  views.reports = (q) => {
+    const y = q.get('y') || todayISO().slice(0, 4);
+    const inY = r => (r.date || '').startsWith(y);
+    const pay = payments().filter(inY), exp = expenses().filter(inY), chg = charges().filter(inY);
+    const months = [...Array(12)].map((_, i) => {
+      const k = `${y}-${String(i + 1).padStart(2, '0')}`;
+      const inc = pay.filter(p => monthKey(p.date) === k).reduce((s, p) => s + num(p.amount), 0);
+      const ex = exp.filter(p => monthKey(p.date) === k).reduce((s, p) => s + num(p.amount), 0);
+      const ch = chg.filter(p => monthKey(p.date) === k).reduce((s, p) => s + num(p.amount), 0);
+      return { k, inc, ex, ch, profit: inc - ex };
+    });
+    const tInc = months.reduce((s, m) => s + m.inc, 0), tEx = months.reduce((s, m) => s + m.ex, 0);
+    const max = Math.max(1, ...months.map(m => Math.max(m.inc, m.ex)));
+    const byCat = Object.entries(EXP_CATS).map(([k, l]) => ({ l, v: exp.filter(e => (e.category || 'other') === k).reduce((s, e) => s + num(e.amount), 0) })).filter(c => c.v > 0).sort((a, b) => b.v - a.v);
+    const byClient = clients().map(c => ({ c, v: pay.filter(p => p.client_id === c.id).reduce((s, p) => s + num(p.amount), 0) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+    const ceiling = num(biz().ceiling) || 1; const pct = Math.min(100, tInc / ceiling * 100);
+    const noReceipt = pay.filter(p => !p.receipt_done).length;
+    return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+        <button class="btn secondary small" data-year="${+y - 1}">→</button><b style="flex:1;text-align:center;font-size:18px">${y}</b>
+        <button class="btn secondary small" data-year="${+y + 1}">←</button></div>
+      <div class="grid2"><div class="stat mint"><div class="label">הכנסות</div><div class="value">${money(tInc)}</div></div>
+        <div class="stat coral"><div class="label">הוצאות</div><div class="value">${money(tEx)}</div></div></div>
+      <div class="stat lilac" style="margin-top:12px"><div class="label">רווח (הכנסות פחות הוצאות)</div><div class="value">${money(tInc - tEx)}</div></div>
+      <div class="card" style="margin-top:12px"><div class="kv" style="border:0"><span>תקרת עוסק פטור</span><b>${Math.round(pct)}%</b></div>
+        <div class="meter ${pct >= 100 ? 'over' : pct >= 85 ? 'warn' : ''}"><div style="width:${pct}%"></div></div></div>
+      ${noReceipt ? `<div class="card" style="background:var(--sun-soft)" data-go="#/money?tab=payments&noreceipt=1">⚠️ ${noReceipt} תשלומים בשנה הזו בלי קבלה</div>` : ''}
+      <h3>לפי חודשים</h3>
+      <div class="card">${months.map(m => `<div style="padding:6px 0;border-bottom:1px dashed var(--line)">
+        <div style="display:flex;justify-content:space-between;font-size:14px"><b>${monthName(m.k).split(' ')[0]}</b><span>${money(m.inc)} · <span class="debt">${money(m.ex)}</span> · <b>${money(m.profit)}</b></span></div>
+        <div style="display:flex;gap:3px;margin-top:4px"><div style="height:6px;border-radius:3px;background:var(--mint);width:${m.inc / max * 100}%"></div></div>
+        <div style="display:flex;gap:3px;margin-top:2px"><div style="height:6px;border-radius:3px;background:var(--coral);width:${m.ex / max * 100}%"></div></div></div>`).join('')}
+        <p class="hint" style="margin:8px 0 0">ירוק = הכנסות · כתום = הוצאות · בסוף השורה: רווח</p></div>
+      ${byCat.length ? `<h3>הוצאות לפי קטגוריה</h3><div class="card">${byCat.map(c => `<div class="kv"><span>${esc(c.l)}</span><b>${money(c.v)}</b></div>`).join('')}</div>` : ''}
+      ${byClient.length ? `<h3>הכנסות לפי לקוח</h3><div class="card">${byClient.slice(0, 15).map(x => `<div class="kv"><span>${esc(x.c.name)}</span><b>${money(x.v)}</b></div>`).join('')}</div>` : ''}
+      <div class="actions"><button class="btn" data-act="annualExport" data-y="${y}">📤 סיכום שנתי לרו״ח (אקסל)</button></div>`;
+  };
+
+  // ---------- גיבוי ----------
+  const LAST_BACKUP = 'gan_last_backup';
+  const backupDue = () => { const t = +localStorage.getItem(LAST_BACKUP) || 0; return (clients().length || payments().length) && Date.now() - t > 7 * 864e5; };
+  async function backupNow() {
+    let X; try { X = await loadXLSX(); } catch (er) { return toast(er.message); }
+    const wb = buildWorkbook(X);
+    const out = X.write(wb, { bookType: 'xlsx', type: 'array' });
+    const name = `גיבוי-ניהול-הגן-${todayISO()}.xlsx`;
+    const file = new File([out], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); localStorage.setItem(LAST_BACKUP, Date.now()); toast('הגיבוי נשלח ✓'); render(true); }
+      catch { }
+    } else { X.writeFile(wb, name); localStorage.setItem(LAST_BACKUP, Date.now()); toast('הקובץ הורד ✓'); render(true); }
+  }
+  function backupSheet() {
+    const t = +localStorage.getItem(LAST_BACKUP) || 0;
+    openSheet(`<h2>💾 גיבוי לגוגל דרייב</h2>
+      <p>כל הנתונים כבר שמורים בענן. הגיבוי הוא עותק נוסף בקובץ אקסל, אצלכם בדרייב.</p>
+      <p class="hint">לוחצים "גיבוי עכשיו", בתפריט השיתוף בוחרים <b>Drive</b>, ושומרים בתיקייה. האפליקציה תזכיר כל שבוע במסך הבית.</p>
+      <div class="card">גיבוי אחרון מהמכשיר הזה: <b>${t ? new Date(t).toLocaleDateString('he-IL') : 'עוד לא'}</b></div>
+      <button class="btn block" data-b>💾 גיבוי עכשיו</button>`, (el, close) => { $('[data-b]', el).onclick = () => close(() => backupNow()); });
+  }
+
+  // ---------- מייל ישיר ----------
+  async function sendDirectMail(to, subject, text) {
+    if (!navigator.onLine) return { error: 'offline' };
+    const { data, error } = await S.sb.functions.invoke('gan-send-mail', { body: { to, subject, text, fromName: biz().name } });
+    if (error) return { error: error.message };
+    return data || { error: 'unknown' };
+  }
+  function mailSettings() {
+    const p = prefs();
+    openSheet(`<h2>✉️ שליחת מייל ישירה</h2>
+      <p>במצב רגיל, כפתור המייל פותח טיוטה מוכנה בג'ימייל ולוחצים "שלח". במצב ישיר, המייל נשלח מהאפליקציה עצמה מהכתובת העסקית, בלי לצאת ממנה.</p>
+      <div class="card"><b>הגדרה חד-פעמית (עושים בעצמכם, 5 דקות):</b>
+        <ol style="margin:8px 0 0;padding-inline-start:20px;line-height:1.8">
+          <li>נכנסים לחשבון הגוגל של המייל העסקי ← <b>אבטחה</b> ← מפעילים <b>אימות דו-שלבי</b> (אם לא מופעל).</li>
+          <li>באותו מקום מחפשים <b>"סיסמאות לאפליקציות"</b> (App passwords), יוצרים סיסמה בשם "ניהול הגן" ומעתיקים את 16 התווים.</li>
+          <li>ב-Supabase: הפרויקט claude-hub ← Edge Functions ← <b>Secrets</b>, ומוסיפים:<br>
+            <code>GAN_GMAIL_USER</code> = כתובת המייל העסקי<br><code>GAN_GMAIL_APP_PASSWORD</code> = 16 התווים</li>
+        </ol></div>
+      <label class="check"><input type="checkbox" id="direct" ${p.mail_direct ? 'checked' : ''}> להשתמש בשליחה ישירה</label>
+      <div class="actions"><button class="btn" id="save">שמירה</button><button class="btn secondary" id="test">שליחת מייל בדיקה לעצמי</button></div>`,
+      (el, close) => {
+        $('#save', el).onclick = () => { S.setSetting('prefs', { ...prefs(), mail_direct: $('#direct', el).checked }); close(() => toast('נשמר ✓')); };
+        $('#test', el).onclick = async () => {
+          const to = biz().email; if (!to) return toast('קודם ממלאים מייל בפרטי העסק');
+          toast('שולח…');
+          const r = await sendDirectMail(to, 'בדיקה מניהול הגן', 'אם קיבלת את המייל הזה – השליחה הישירה עובדת 💛');
+          toast(r.ok ? 'נשלח ✓ – בדקו את תיבת הדואר' : r.error === 'not_configured' ? 'עדיין לא הוגדרו הסודות ב-Supabase (שלב 3)' : 'שגיאה: ' + r.error, 5000);
+        };
+      });
+  }
+
   // ---------- פעולות ----------
   function act(a, ds) {
     const id = ds.id;
@@ -1067,6 +1253,10 @@
       case 'editWorker': return workerForm(id);
       case 'workerPay': return workerPayForm(id, ds.pid, num(ds.amount));
       case 'workerMsg': { const w = S.get('gan_workers', id); return compose({ client: { name: w.name }, key: 'general', phone: w.phone, email: '' }); }
+      case 'expense': return expenseForm(id);
+      case 'annualExport': return annualExport(ds.y);
+      case 'backup': return backupSheet();
+      case 'mailSettings': return mailSettings();
       case 'editPrice': return priceForm(id);
       case 'sendPriceList': return sendPriceList();
       case 'business': return businessForm();
@@ -1085,8 +1275,8 @@
 
   // ---------- ניתוב ----------
   const TABS = [['#/', '🏠', 'בית'], ['#/journal', '📅', 'יומן'], ['#/clients', '👪', 'לקוחות'], ['#/money', '💰', 'כסף'], ['#/more', '⚙️', 'עוד']];
-  const TITLES = { home: 'ניהול הגן', journal: 'יומן', clients: 'לקוחות', client: 'כרטיס לקוח', money: 'כסף', docs: 'מסמכים', prices: 'מחירון', more: 'עוד', workers: 'עובדות', worker: 'כרטיס עובדת' };
-  const UNDER_MORE = ['docs', 'prices', 'workers', 'worker'];
+  const TITLES = { home: 'ניהול הגן', journal: 'יומן', clients: 'לקוחות', client: 'כרטיס לקוח', money: 'כסף', docs: 'מסמכים', prices: 'מחירון', more: 'עוד', workers: 'עובדות', worker: 'כרטיס עובדת', reports: 'דוחות' };
+  const UNDER_MORE = ['docs', 'prices', 'workers', 'worker', 'reports'];
   function parse() {
     const h = location.hash.slice(1) || '/'; const [path, qs] = h.split('?'); const parts = path.split('/').filter(Boolean);
     return { name: parts[0] || 'home', arg: parts[1], q: new URLSearchParams(qs || '') };
@@ -1107,6 +1297,7 @@
     if (name === 'more') mountMore(main);
     $$('[data-tab]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('tab', b.dataset.tab); p.delete('noreceipt'); history.replaceState(null, '', `#/${name}${arg ? '/' + arg : ''}?${p}`); render(); });
     $$('[data-month]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('m', b.dataset.month); history.replaceState(null, '', `#/${name}${arg ? '/' + arg : ''}?${p}`); render(); });
+    $$('[data-year]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/reports?y=${b.dataset.year}`); render(); });
     $$('[data-day]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/journal?d=${b.dataset.day}`); render(); });
     $$('[data-dkind]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/docs?kind=${b.dataset.dkind}`); render(); });
     if (keepFocus || render.lastName === name + arg) window.scrollTo(0, scroll); else window.scrollTo(0, 0);
