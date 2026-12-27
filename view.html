@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>מסמך</title>
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="app.css">
+  <style>
+    body { padding-bottom: 30px; }
+    .doc { max-width: 720px; margin: 0 auto; padding: 20px 16px; }
+    .doc header { display: flex; align-items: center; gap: 14px; border-bottom: 3px solid var(--mint); padding-bottom: 14px; margin-bottom: 18px; }
+    .doc header img { width: 64px; height: 64px; border-radius: 16px; }
+    .doc header h1 { margin: 0; font-size: 22px; }
+    .doc header .sub { color: var(--muted); font-size: 14px; }
+    .doc .body { white-space: pre-wrap; font-size: 17px; line-height: 1.7; }
+    .doc table { width: 100%; border-collapse: collapse; margin: 16px 0; background: var(--card); border-radius: 14px; overflow: hidden; }
+    .doc th, .doc td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--line); }
+    .doc th { background: var(--mint-soft); }
+    .doc tfoot td { font-weight: 700; font-size: 18px; }
+    .doc footer { margin-top: 30px; color: var(--muted); font-size: 13px; text-align: center; }
+    .noprint { margin-top: 20px; }
+    @media print {
+      :root { --bg: #fff; --card: #fff; --ink: #000; }
+      .noprint { display: none !important; }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body>
+  <div class="doc" id="doc"><div class="empty">טוען…</div></div>
+  <script src="config.js"></script>
+  <script src="view.js"></script>
+</body>
+</html>
