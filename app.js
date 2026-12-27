@@ -13,6 +13,20 @@
   const shiftMonth = (key, n) => { const [y, m] = key.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
   const isAndroid = /Android/i.test(navigator.userAgent);
 
+  // ---------- לוח עברי ----------
+  const HEB_P = new Intl.DateTimeFormat('en-u-ca-hebrew', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+  const HEB_M = new Intl.DateTimeFormat('he-u-ca-hebrew', { month: 'long', timeZone: 'UTC' });
+  const hparts = iso => { const o = {}; HEB_P.formatToParts(new Date(iso + 'T12:00:00Z')).forEach(p => o[p.type] = p.value); return { y: +o.year, m: o.month, d: +o.day }; };
+  const gematria = n => { const L = [[400, 'ת'], [300, 'ש'], [200, 'ר'], [100, 'ק'], [90, 'צ'], [80, 'פ'], [70, 'ע'], [60, 'ס'], [50, 'נ'], [40, 'מ'], [30, 'ל'], [20, 'כ'], [10, 'י'], [9, 'ט'], [8, 'ח'], [7, 'ז'], [6, 'ו'], [5, 'ה'], [4, 'ד'], [3, 'ג'], [2, 'ב'], [1, 'א']];
+    let s = ''; n %= 1000; for (const [v, l] of L) while (n >= v) { if (n === 15) { s += 'טו'; n = 0; break; } if (n === 16) { s += 'טז'; n = 0; break; } s += l; n -= v; }
+    return s.length > 1 ? s.slice(0, -1) + '״' + s.slice(-1) : s + '׳'; };
+  const hebStart = iso => addDays(iso, 1 - hparts(iso).d);                 // ראש חודש עברי (תאריך לועזי)
+  const hebNext = start => { let d = addDays(start, 29); if (hparts(d).d !== 1) d = addDays(d, 1); return d; };
+  const hebPrev = start => hebStart(addDays(start, -1));
+  const hebKey = start => { const p = hparts(start); return `H${p.y}-${p.m}`; };
+  const hebName = start => `${HEB_M.format(new Date(start + 'T12:00:00Z'))} ${gematria(hparts(start).y)}`;
+  const isHebCycle = c => c.billing_cycle !== 'greg';                        // ברירת מחדל: חודש עברי
+
   const KIND = { monthly: 'קבוע חודשי', weekly: 'קבוע שבועי', once: 'חד-פעמי' };
   const KIND_COLOR = { monthly: 'mint', weekly: 'lilac', once: 'sun' };
   const METHODS = { cash: 'מזומן', bit: 'ביט', paybox: 'פייבוקס', transfer: 'העברה בנקאית' };
@@ -193,6 +207,9 @@
         <div class="meter ${pct >= 100 ? 'over' : pct >= 85 ? 'warn' : ''}"><div style="width:${pct}%"></div></div>
         <div class="hint" style="margin:6px 0 0">${pct >= 85 ? '⚠️ מתקרבים לתקרה – כדאי לדבר עם רו״ח' : `נשארו ${money(Math.max(0, ceiling - yearIncome))} עד התקרה`}</div>
       </div>
+      ${(() => { const hs = hebStart(todayISO()); const k = hebKey(hs); const done = new Set(charges().filter(x => x.month_key === k).map(x => x.client_id));
+        const due = clients().filter(c => c.kind === 'monthly' && isHebCycle(c) && !done.has(c.id)).length;
+        return due ? `<div class="card" data-act="monthly" data-cycle="hebrew" style="cursor:pointer;background:var(--mint-soft)">🌙 ${hparts(todayISO()).d === 1 ? 'היום ראש חודש' : 'חודש'} ${esc(hebName(hs))} – עוד לא חויבו <b>${due}</b> משפחות. לחצו לחיוב חודשי ‹</div>` : ''; })()}
       ${backupDue() ? `<div class="card" data-act="backup" style="cursor:pointer;background:var(--lilac-soft)">💾 עבר שבוע מהגיבוי האחרון – לחצו לגיבוי לדרייב</div>` : ''}
       ${noReceipt.length ? `<div class="card" data-go="#/money?tab=payments&noreceipt=1" style="cursor:pointer;background:var(--sun-soft)">🧾 <b>${noReceipt.length}</b> תשלומים עדיין בלי קבלה – לחצו להפקה</div>` : ''}
       <h3>מי חייב כסף</h3>
@@ -315,7 +332,7 @@
         <div class="list">${list.length ? list.map(c => `<div class="row" data-act="editCharge" data-id="${c.id}"><div class="avatar">${esc(initials(clientName(c.client_id)))}</div>
           <div class="main"><div class="title">${esc(clientName(c.client_id))}</div><div class="sub">${fmtDate(c.date)} · ${esc(c.description || '')}</div></div>
           <div class="end">${money(c.amount)}</div></div>`).join('') : '<div class="empty">אין חיובים בחודש הזה</div>'}</div>
-        <div class="actions"><button class="btn" data-act="charge">+ חיוב</button><button class="btn coral" data-act="monthly" data-m="${mk}">🗓️ חיוב חודשי לקבועים</button></div>`;
+        <div class="actions"><button class="btn" data-act="charge">+ חיוב</button><button class="btn coral" data-act="monthly">🗓️ חיוב חודשי לקבועים</button></div>`;
     } else if (tab === 'expenses') {
       const list = expenses().filter(x => monthKey(x.date) === mk).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
       const sum = list.reduce((s, x) => s + num(x.amount), 0);
@@ -363,7 +380,7 @@
     </div>
     <div class="list"><div class="row" data-act="syncNow"><div style="font-size:22px">🔄</div><div class="main"><div class="title">סנכרון עכשיו</div><div class="sub" id="syncInfo"></div></div></div>
       <div class="row" data-act="logout"><div style="font-size:22px">🚪</div><div class="main"><div class="title">התנתקות</div><div class="sub" id="whoami"></div></div></div></div>
-    <p class="hint" style="text-align:center">ניהול הגן · גרסה 4.0</p>`;
+    <p class="hint" style="text-align:center">ניהול הגן · גרסה 4.1</p>`;
   function mountMore(el) {
     S.session().then(s => { const w = $('#whoami', el); if (w && s) w.textContent = s.user.email; });
     const st = S.status(); const i = $('#syncInfo', el);
@@ -443,6 +460,9 @@
       <input type="hidden" name="kind" value="${esc(c.kind || 'once')}">
       <div id="monthlyBox">
         <label class="f"><span>מחיר חודשי קבוע (₪)</span><input name="monthly_amount" inputmode="decimal" value="${esc(c.monthly_amount ?? '')}"></label>
+        <label class="f"><span>מתי מחייבים כל חודש</span><select name="billing_cycle">
+          <option value="hebrew" ${isHebCycle(c) ? 'selected' : ''}>לפי חודש עברי (בראש חודש)</option>
+          <option value="greg" ${!isHebCycle(c) ? 'selected' : ''}>לפי חודש לועזי (ב-1 לחודש)</option></select></label>
         <label class="f"><span>כשלא מגיעים כמה ימים</span><select name="absence_policy">
           <option value="full" ${c.absence_policy !== 'deduct' ? 'selected' : ''}>משלמים מחיר מלא</option>
           <option value="deduct" ${c.absence_policy === 'deduct' ? 'selected' : ''}>מנכים לפי ימים</option></select></label>
@@ -630,10 +650,22 @@
       });
   }
 
-  function monthlyBilling(mk = monthKey()) {
-    const list = clients().filter(c => c.kind === 'monthly');
-    const existing = new Set(charges().filter(x => x.month_key === mk).map(x => x.client_id));
-    openSheet(`<h2>🗓️ חיוב חודשי · ${monthName(mk)}</h2>
+  function monthlyBilling(mk, cycle) {
+    const all = clients().filter(c => c.kind === 'monthly');
+    const nHeb = all.filter(isHebCycle).length, nGreg = all.length - nHeb;
+    cycle = cycle || (mk ? 'greg' : (nHeb || !nGreg ? 'hebrew' : 'greg'));
+    const heb = cycle === 'hebrew';
+    if (heb) mk = mk && /^\d{4}-\d\d-\d\d$/.test(mk) ? hebStart(mk) : hebStart(todayISO()); else mk = (mk || monthKey()).slice(0, 7);
+    const key = heb ? hebKey(mk) : mk; const label = heb ? hebName(mk) : monthName(mk);
+    const list = all.filter(c => heb ? isHebCycle(c) : !isHebCycle(c));
+    const existing = new Set(charges().filter(x => x.month_key === key).map(x => x.client_id));
+    const isAv = heb ? hparts(mk).m === 'Av' : /-0[78]$/.test(mk);
+    openSheet(`<h2>🗓️ חיוב חודשי</h2>
+      <div class="seg" id="cycSeg"><button type="button" data-c="hebrew" class="${heb ? 'on' : ''}">🌙 חודש עברי (${nHeb})</button><button type="button" data-c="greg" class="${heb ? '' : 'on'}">📅 חודש לועזי (${nGreg})</button></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><button type="button" class="btn secondary small" data-mv="-1">→</button>
+        <b style="flex:1;text-align:center">${esc(label)}${heb ? `<div class="sub" style="font-weight:400">ראש חודש: ${fmtDate(mk)}</div>` : ''}</b>
+        <button type="button" class="btn secondary small" data-mv="1">←</button></div>
+      <div class="card" style="background:var(--sun-soft)${isAv ? '' : ';display:none'}" id="avNote">📝 <b>חישוב יחסי לחודש האחרון (אב)</b> – עוד לא הוגדר, צריך לעדכן את שיטת החישוב. בינתיים אפשר לשנות כאן את הסכום ידנית.</div>
       ${list.length ? `<p class="hint">מסמנים את הלקוחות לחיוב. אפשר לשנות סכום ולהזין ימי היעדרות.</p><form>${list.map(c => {
         const done = existing.has(c.id); const fk = fixedKids(c); const fs = fixedSum(c);
         return `<div class="card" data-cid="${c.id}"><label class="check" style="margin-bottom:${fk.length ? 2 : 12}px"><input type="checkbox" ${done ? 'disabled' : 'checked'} data-on> <b>${esc(c.name)}</b> ${done ? '<span class="badge mint">כבר חויב</span>' : ''}</label>
@@ -641,8 +673,11 @@
           ${done ? '' : `<div class="inline"><label class="f"><span>סכום חודשי</span><input data-amt inputmode="decimal" value="${esc(fs > 0 ? fs : (c.monthly_amount ?? ''))}"></label>
           ${c.absence_policy === 'deduct' ? `<label class="f"><span>ימי היעדרות (−${money(c.absence_deduct)})</span><input data-abs inputmode="numeric" value="0"></label>` : ''}</div>`}</div>`; }).join('')}
         <div class="actions"><button class="btn" type="submit">יצירת חיובים</button></div></form>`
-        : '<div class="empty">אין לקוחות שמוגדרים "קבוע חודשי".</div>'}`,
+        : `<div class="empty">אין לקוחות קבועים שמחויבים לפי חודש ${heb ? 'עברי' : 'לועזי'}.<br><span class="sub">את סוג החודש בוחרים בכרטיס המשפחה ← עריכה.</span></div>`}`,
       (el, close) => {
+        $$('#cycSeg button', el).forEach(b => b.onclick = () => close(() => monthlyBilling(undefined, b.dataset.c)));
+        $$('[data-mv]', el).forEach(b => b.onclick = () => { const f = +b.dataset.mv > 0;
+          const nx = heb ? (f ? hebNext(mk) : hebPrev(mk)) : shiftMonth(mk, f ? 1 : -1); close(() => monthlyBilling(nx, cycle)); });
         const form = $('form', el); if (!form) return;
         form.onsubmit = e => {
           e.preventDefault(); let n = 0;
@@ -652,8 +687,8 @@
             const abs = $('[data-abs]', box) ? num($('[data-abs]', box).value) : 0;
             if (abs > 0) amt -= abs * num(c.absence_deduct);
             if (amt <= 0) return;
-            S.put('gan_charges', { client_id: c.id, date: mk + '-01', month_key: mk, amount: Math.round(amt * 100) / 100,
-              description: `חיוב חודשי – ${monthName(mk)}${abs > 0 ? ` (${abs} ימי היעדרות)` : ''}` });
+            S.put('gan_charges', { client_id: c.id, date: heb ? mk : mk + '-01', month_key: key, amount: Math.round(amt * 100) / 100,
+              description: `חיוב חודשי – ${label}${abs > 0 ? ` (${abs} ימי היעדרות)` : ''}` });
             n++;
           });
           close(() => toast(n ? `נוצרו ${n} חיובים ✓` : 'לא נוצרו חיובים'));
@@ -1091,6 +1126,7 @@
       <div class="inline"><label class="f"><span>יום קצר</span><input name="o_short" inputmode="decimal" value="${esc(g.oneoff.short)}"></label>
         <label class="f"><span>יום ארוך</span><input name="o_long" inputmode="decimal" value="${esc(g.oneoff.long)}"></label></div>
       <p class="hint">💡 המחיר החודשי של כל ילד/ה ממולא אוטומטית מהטבלה לפי מספר הימים בשבוע ואורך היום. אפשר לשנות מחיר לילד/ה מסוים/ת בכרטיס הלקוח.</p>
+      <div class="card" style="background:var(--sun-soft)">📝 <b>חישוב יחסי לחודש האחרון (אב)</b> – צריך לעדכן: עוד לא נקבעה שיטת החישוב. בינתיים מתקנים את הסכום ידנית בחיוב החודשי.</div>
       <div class="actions"><button class="btn" type="submit">שמירה</button></div></form>`,
       (el, close) => {
         $('form', el).onsubmit = e => {
@@ -1496,7 +1532,7 @@
       case 'doc': return docForm({ client_id: id || currentClientId() });
       case 'quote': return docForm({ client_id: currentClientId(), kind: 'quote' });
       case 'docActions': return docActions(id);
-      case 'monthly': return monthlyBilling(ds.m);
+      case 'monthly': return monthlyBilling(ds.m, ds.cycle);
       case 'summary': return monthlySummary(id);
       case 'msg': { const c = id ? S.get('gan_clients', id) : null; if (c) return compose({ client: c, key: 'general' });
         return openSheet(`<h2>הודעה ל…</h2><select id="mc">${clientOptions()}</select><div class="actions"><button class="btn" id="ok">המשך</button></div>`,
