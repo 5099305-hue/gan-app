@@ -1,7 +1,8 @@
 // מאגר מקומי שעובד גם בלי אינטרנט ומסתנכרן עם Supabase כשיש חיבור.
 // כל שינוי נשמר מיד בטלפון (localStorage) ונכנס לתור יציאה. הסנכרון דוחף את התור ומושך שינויים מהשרת.
 (function () {
-  const TABLES = ['gan_settings', 'gan_clients', 'gan_prices', 'gan_charges', 'gan_payments', 'gan_docs'];
+  const TABLES = ['gan_settings', 'gan_clients', 'gan_prices', 'gan_charges', 'gan_payments', 'gan_docs',
+    'gan_workers', 'gan_jobs', 'gan_worker_payments'];
   const LS = 'gan_v1_';
   const sb = window.supabase.createClient(GAN_CONFIG.supabaseUrl, GAN_CONFIG.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },

@@ -160,11 +160,15 @@
     return `
       <h2 style="margin-top:4px">${hello}, ${esc(biz().owner || '')} ☀️</h2>
       <div class="quick">
+        <button data-act="job"><span>📅</span>עבודה</button>
         <button data-act="payment"><span>💰</span>תשלום</button>
-        <button data-act="charge"><span>🧾</span>חיוב</button>
         <button data-act="client"><span>👪</span>לקוח</button>
         <button data-act="doc"><span>📄</span>מסמך</button>
       </div>
+      ${(() => { const tj = jobs().filter(j => j.date === todayISO() && j.status !== 'cancelled').sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+        const tm = jobs().filter(j => j.date === addDays(todayISO(), 1) && j.status !== 'cancelled').length;
+        return `<h3 style="margin-top:4px">היום ביומן</h3><div class="list">${tj.length ? tj.map(j => jobRow(j)).join('') : '<div class="empty" style="padding:16px">אין עבודות היום</div>'}</div>
+          ${tm ? `<div class="hint" data-go="#/journal?d=${addDays(todayISO(), 1)}" style="cursor:pointer;margin-top:-4px">מחר: ${tm} עבודות ‹</div>` : ''}`; })()}
       <div class="grid2">
         <div class="stat mint"><div class="label">הכנסה ב${esc(monthName(mk).split(' ')[0])}</div><div class="value">${money(monthIncome)}</div></div>
         <div class="stat coral" data-go="#/money?tab=debts" style="cursor:pointer"><div class="label">חובות פתוחים</div><div class="value">${money(totalDebt)}</div></div>
@@ -240,6 +244,7 @@
       <div class="actions" style="margin-top:0;margin-bottom:12px">
         <button class="btn wa" data-act="msg" data-id="${c.id}">📱 הודעה</button>
         <button class="btn" data-act="payment" data-id="${c.id}">💰 תשלום</button>
+        <button class="btn secondary" data-act="job" data-id="${c.id}">📅 עבודה</button>
         <button class="btn secondary" data-act="charge" data-id="${c.id}">🧾 חיוב</button>
         <button class="btn secondary" data-act="doc" data-id="${c.id}">📄 מסמך</button>
         <button class="btn secondary" data-act="summary" data-id="${c.id}">📊 סיכום חודשי</button>
@@ -326,14 +331,14 @@
 
   views.more = () => `
     <div class="list">
-      ${[['#/prices', '💲', 'מחירון'], ['business', '🏠', 'פרטי העסק'], ['messages', '💬', 'תבניות הודעה'], ['docTemplates', '📜', 'תבניות מסמכים'],
+      ${[['#/docs', '📄', 'מסמכים'], ['#/workers', '👩‍🍼', 'עובדות'], ['#/prices', '💲', 'מחירון'], ['business', '🏠', 'פרטי העסק'], ['messages', '💬', 'תבניות הודעה'], ['docTemplates', '📜', 'תבניות מסמכים'],
         ['waPref', '📱', 'וואטסאפ ברירת מחדל'], ['import', '📥', 'ייבוא לקוחות (מחשבונית ירוקה / אקסל)'], ['export', '📤', 'ייצוא לאקסל'], ['members', '👥', 'מי מורשה להיכנס'],
         ['greenInvoice', '🟢', 'פתיחת חשבונית ירוקה']].map(([a, i, l]) =>
         `<div class="row" ${a.startsWith('#') ? `data-go="${a}"` : `data-act="${a}"`}><div style="font-size:22px">${i}</div><div class="main"><div class="title">${l}</div></div><div class="end">‹</div></div>`).join('')}
     </div>
     <div class="list"><div class="row" data-act="syncNow"><div style="font-size:22px">🔄</div><div class="main"><div class="title">סנכרון עכשיו</div><div class="sub" id="syncInfo"></div></div></div>
       <div class="row" data-act="logout"><div style="font-size:22px">🚪</div><div class="main"><div class="title">התנתקות</div><div class="sub" id="whoami"></div></div></div></div>
-    <p class="hint" style="text-align:center">ניהול הגן · גרסה 1.0</p>`;
+    <p class="hint" style="text-align:center">ניהול הגן · גרסה 2.0</p>`;
   function mountMore(el) {
     S.session().then(s => { const w = $('#whoami', el); if (w && s) w.textContent = s.user.email; });
     const st = S.status(); const i = $('#syncInfo', el);
@@ -405,8 +410,8 @@
     return own ? num(own.amount) : num(priceItem.amount);
   }
 
-  function chargeForm({ client_id, id } = {}) {
-    const ch = id ? { ...S.get('gan_charges', id) } : { client_id, date: todayISO() };
+  function chargeForm({ client_id, id, prefill, jobId } = {}) {
+    const ch = id ? { ...S.get('gan_charges', id) } : { client_id, date: todayISO(), ...(prefill || {}) };
     const prices = S.all('gan_prices').sort((a, b) => a.name.localeCompare(b.name, 'he'));
     openSheet(`<h2>${id ? 'עריכת חיוב' : 'חיוב חדש'}</h2><form>
       <label class="f"><span>לקוח</span><select name="client_id" required>${clientOptions(ch.client_id)}</select></label>
@@ -436,7 +441,8 @@
         }
         form.onsubmit = e => {
           e.preventDefault(); const f = formData(form);
-          S.put('gan_charges', { ...ch, client_id: f.client_id, description: f.description, amount: num(f.amount), date: f.date, month_key: ch.month_key || null });
+          const saved = S.put('gan_charges', { id: ch.id, client_id: f.client_id, description: f.description, amount: num(f.amount), date: f.date, month_key: ch.month_key || null });
+          if (jobId) S.put('gan_jobs', { ...S.get('gan_jobs', jobId), charge_id: saved.id });
           close(() => toast('החיוב נשמר ✓'));
         };
         if (id) $('#del', el).onclick = () => close(() => confirmSheet('למחוק את החיוב?', 'מחיקה', () => { S.remove('gan_charges', id); toast('נמחק'); }));
@@ -783,6 +789,8 @@
     add('חיובים', charges().sort((a, b) => a.date.localeCompare(b.date)).map(c => ({ 'תאריך': c.date, 'לקוח': clientName(c.client_id), 'תיאור': c.description, 'סכום': num(c.amount) })));
     add('מחירון', S.all('gan_prices').map(p => ({ 'שירות': p.name, 'מחיר': num(p.amount), 'יחידה': UNITS[p.unit], 'לכל ילד': p.per_child ? 'כן' : '', 'גילאים': p.age_label, 'קטגוריה': CATS[p.category] })));
     add('מסמכים', S.all('gan_docs').map(d => ({ 'תאריך': (d.created_at || '').slice(0, 10), 'סוג': DOC_KINDS[d.kind], 'כותרת': d.title, 'לקוח': clientName(d.client_id), 'סכום': d.total, 'קישור': docUrl(d) })));
+    add('עבודות', jobs().sort((a, b) => a.date.localeCompare(b.date)).map(j => ({ 'תאריך': j.date, 'משעה': j.start_time, 'עד': j.end_time, 'לקוח': clientName(j.client_id), 'עובדת': workerName(j.worker_id), 'סטטוס': STATUS[j.status], 'שעות': jobHours(j) || '', 'שכר עובדת': j.status === 'done' && j.worker_id ? jobPay(j) : '', 'הערות': j.notes })));
+    add('תשלומים לעובדות', S.all('gan_worker_payments').sort((a, b) => a.date.localeCompare(b.date)).map(p => ({ 'תאריך': p.date, 'עובדת': workerName(p.worker_id), 'סכום': num(p.amount), 'אמצעי': METHODS[p.method], 'הערות': p.notes })));
     wb.Workbook = { Views: [{ RTL: true }] };
     X.writeFile(wb, `ניהול-הגן-${todayISO()}.xlsx`);
   }
@@ -791,8 +799,247 @@
     openSheet(`<h2>מה מוסיפים?</h2><div class="menu-grid">
       <button data-a="payment"><span>💰</span>תשלום</button><button data-a="charge"><span>🧾</span>חיוב</button><button data-a="client"><span>👪</span>לקוח</button>
       <button data-a="doc"><span>📄</span>מסמך</button><button data-a="quote"><span>💬</span>הצעת מחיר</button><button data-a="monthly"><span>🗓️</span>חיוב חודשי</button>
-      <button data-a="sendPriceList"><span>🖼️</span>מחירון</button><button data-a="msg"><span>📱</span>הודעה</button><button disabled style="opacity:.45"><span>📅</span>עבודה ביומן<small>בגרסה הבאה</small></button>
+      <button data-a="sendPriceList"><span>🖼️</span>מחירון</button><button data-a="msg"><span>📱</span>הודעה</button><button data-a="job"><span>📅</span>עבודה ביומן</button>
     </div>`, (el, close) => $$('[data-a]', el).forEach(b => b.onclick = () => close(() => act(b.dataset.a, {}))));
+  }
+
+  // ---------- יומן ועובדות ----------
+  const STATUS = { planned: 'מתוכנן', active: 'בעבודה', done: 'בוצע', cancelled: 'בוטל' };
+  const STATUS_COLOR = { planned: 'lilac', active: 'sun', done: 'mint', cancelled: '' };
+  const PAY_TYPES = { hour: 'לפי שעה', job: 'סכום קבוע לעבודה' };
+  const DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+  const jobs = () => S.all('gan_jobs');
+  const workers = () => S.all('gan_workers').sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  const workerName = id => id ? ((S.get('gan_workers', id) || {}).name || 'עובדת') : ((biz().owner || 'אני') + ' (בעצמי)');
+  const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const dow = iso => new Date(iso + 'T12:00:00').getDay();
+  const dayName = iso => DAYS[dow(iso)];
+  const weekStart = iso => addDays(iso, -dow(iso));
+  const timeRange = j => [j.start_time, j.end_time].filter(Boolean).join('–');
+  const hhmm = ts => new Date(ts).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+  const jobDetails = j => `יום ${dayName(j.date)} ${fmtDate(j.date)}${timeRange(j) ? ', ' + timeRange(j) : ''}`;
+  function hoursBetween(a, b) {
+    if (!a || !b) return 0; const [h1, m1] = a.split(':').map(Number), [h2, m2] = b.split(':').map(Number);
+    let m = (h2 * 60 + m2) - (h1 * 60 + m1); if (m < 0) m += 1440; return Math.round(m / 60 * 100) / 100;
+  }
+  function jobHours(j) {
+    if (j.hours != null && j.hours !== '') return num(j.hours);
+    if (j.actual_start && j.actual_end) return Math.round((new Date(j.actual_end) - new Date(j.actual_start)) / 36e5 * 100) / 100;
+    return hoursBetween(j.start_time, j.end_time);
+  }
+  function calcWorkerPay(j) {
+    const w = j.worker_id && S.get('gan_workers', j.worker_id); if (!w) return null;
+    return w.pay_type === 'job' ? num(w.rate) : Math.round(num(w.rate) * jobHours(j) * 100) / 100;
+  }
+  const jobPay = j => num(j.worker_pay != null ? j.worker_pay : calcWorkerPay(j));
+  function workerBalance(wid) {
+    const owed = jobs().filter(j => j.worker_id === wid && j.status === 'done').reduce((s, j) => s + jobPay(j), 0);
+    const paid = S.all('gan_worker_payments').filter(p => p.worker_id === wid).reduce((s, p) => s + num(p.amount), 0);
+    return owed - paid;
+  }
+  function jobRow(j, showDate) {
+    return `<div class="row" data-act="jobSheet" data-id="${j.id}"><div style="min-width:54px;text-align:center;font-weight:700">${showDate ? `<div class="sub">${esc(dayName(j.date))}</div>${fmtDate(j.date).slice(0, 5)}` : esc(j.start_time || '—')}<div class="sub">${showDate ? esc(j.start_time || '') : esc(j.end_time || '')}</div></div>
+      <div class="main"><div class="title" style="${j.status === 'cancelled' ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(clientName(j.client_id))}</div>
+        <div class="sub">👤 ${esc(workerName(j.worker_id))}${j.notes ? ' · ' + esc(j.notes) : ''}</div></div>
+      <div class="end"><span class="badge ${STATUS_COLOR[j.status] || ''}">${STATUS[j.status] || ''}</span></div></div>`;
+  }
+
+  views.journal = (q) => {
+    const d = q.get('d') || todayISO(); const ws = weekStart(d); const all = jobs();
+    const week = [...Array(7)].map((_, i) => addDays(ws, i));
+    const list = all.filter(j => j.date === d).sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+    return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+        <button class="btn secondary small" data-day="${addDays(ws, -7)}">→</button>
+        <b style="flex:1;text-align:center">${fmtDate(ws).slice(0, 5)} – ${fmtDate(addDays(ws, 6))}</b>
+        <button class="btn secondary small" data-day="${addDays(ws, 7)}">←</button>
+        ${d !== todayISO() ? `<button class="btn small" data-day="${todayISO()}">היום</button>` : ''}</div>
+      <div class="week">${week.map(x => { const n = all.filter(j => j.date === x && j.status !== 'cancelled').length;
+        return `<button class="${x === d ? 'on' : ''} ${x === todayISO() ? 'today' : ''}" data-day="${x}"><small>${DAYS[dow(x)].slice(0, 1)}׳</small><b>${+x.slice(8)}</b><i>${n ? n : ''}</i></button>`; }).join('')}</div>
+      <h3>יום ${dayName(d)}, ${fmtDate(d)}</h3>
+      <div class="list">${list.length ? list.map(j => jobRow(j)).join('') : '<div class="empty">אין עבודות ביום הזה</div>'}</div>
+      <div class="actions"><button class="btn" data-act="job" data-date="${d}">+ עבודה</button><button class="btn secondary" data-act="dupWeek" data-ws="${ws}">⧉ שכפול השבוע לשבוע הבא</button></div>`;
+  };
+
+  function jobForm({ id, date, client_id } = {}) {
+    const j = id ? { ...S.get('gan_jobs', id) } : { date: date || todayISO(), client_id, status: 'planned' };
+    const prices = S.all('gan_prices').sort((a, b) => a.name.localeCompare(b.name, 'he'));
+    openSheet(`<h2>${id ? 'עריכת עבודה' : 'עבודה חדשה'}</h2><form>
+      <label class="f"><span>לקוח</span><select name="client_id" required>${clientOptions(j.client_id)}</select></label>
+      <label class="f"><span>תאריך</span><input type="date" name="date" required value="${esc(j.date)}"></label>
+      <div class="inline"><label class="f"><span>משעה</span><input type="time" name="start_time" value="${esc(j.start_time || '')}"></label>
+        <label class="f"><span>עד שעה</span><input type="time" name="end_time" value="${esc(j.end_time || '')}"></label></div>
+      <label class="f"><span>מי עובדת</span><select name="worker_id"><option value="">${esc(workerName(null))}</option>
+        ${workers().filter(w => w.active !== false || w.id === j.worker_id).map(w => `<option value="${w.id}" ${w.id === j.worker_id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select></label>
+      ${workers().length ? '' : '<p class="hint">כדי לשבץ עובדת, מוסיפים אותה ב: עוד ← עובדות.</p>'}
+      <label class="f"><span>שירות מהמחירון (לחישוב החיוב)</span><select name="price_id"><option value="">—</option>${prices.map(p => `<option value="${p.id}" ${p.id === j.price_id ? 'selected' : ''}>${esc(p.name)} · ${money(p.amount)} ${UNITS[p.unit] || ''}</option>`).join('')}</select></label>
+      <label class="f"><span>הערות</span><input name="notes" value="${esc(j.notes || '')}"></label>
+      ${id ? `<div class="inline"><label class="f"><span>סטטוס</span><select name="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${j.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="f"><span>שעות בפועל</span><input name="hours" inputmode="decimal" value="${esc(j.hours ?? '')}" placeholder="${esc(jobHours(j) || '')}"></label></div>`
+        : `<label class="check"><input type="checkbox" name="repeat"> לחזור על העבודה כל שבוע</label>
+        <label class="f" id="weeksBox" style="display:none"><span>כמה שבועות (כולל השבוע)</span><input name="weeks" inputmode="numeric" value="4"></label>`}
+      <div class="actions"><button class="btn" type="submit">שמירה</button>${id ? '<button type="button" class="btn danger" id="del">מחיקה</button>' : ''}</div></form>`,
+      (el, close) => {
+        const form = $('form', el);
+        if (form.repeat) form.repeat.onchange = () => { $('#weeksBox', el).style.display = form.repeat.checked ? '' : 'none'; };
+        form.onsubmit = e => {
+          e.preventDefault(); const f = formData(form);
+          const row = { ...j, client_id: f.client_id, date: f.date, start_time: f.start_time || null, end_time: f.end_time || null, worker_id: f.worker_id || null,
+            price_id: f.price_id || null, notes: f.notes, status: f.status || j.status || 'planned' };
+          if (id) row.hours = f.hours !== '' ? num(f.hours) : null;
+          if (row.status === 'done') row.worker_pay = calcWorkerPay(row);
+          const saved = S.put('gan_jobs', row);
+          let n = 1;
+          if (!id && form.repeat.checked) {
+            const weeks = Math.min(52, Math.max(1, num(f.weeks)));
+            for (let i = 1; i < weeks; i++) { S.put('gan_jobs', { ...row, id: undefined, date: addDays(f.date, 7 * i) }); n++; }
+          }
+          close(() => { toast(n > 1 ? `נוצרו ${n} עבודות ✓` : 'נשמר ✓'); if (!id) { if (!location.hash.startsWith('#/journal')) go('#/journal?d=' + f.date); else history.replaceState(null, '', '#/journal?d=' + f.date), render(); } });
+        };
+        if (id) $('#del', el).onclick = () => close(() => confirmSheet('למחוק את העבודה?', 'מחיקה', () => { S.remove('gan_jobs', id); toast('נמחק'); }));
+      });
+  }
+
+  function gcalUrl(j, c, w) {
+    const d = j.date.replace(/-/g, ''); const t = x => x.replace(':', '') + '00'; let dates;
+    if (j.start_time) {
+      const end = j.end_time || j.start_time;
+      const ed = (j.end_time && j.end_time < j.start_time) ? addDays(j.date, 1).replace(/-/g, '') : d;
+      dates = `${d}T${t(j.start_time)}/${ed}T${t(end)}`;
+    } else dates = `${d}/${addDays(j.date, 1).replace(/-/g, '')}`;
+    const p = new URLSearchParams({ action: 'TEMPLATE', text: `${c?.name || 'עבודה'}${w ? ' – ' + w.name : ''}`, dates, ctz: 'Asia/Jerusalem',
+      details: [j.notes, c?.phone ? 'טלפון: ' + c.phone : '', c && childNames(c) ? 'ילדים: ' + childNames(c) : ''].filter(Boolean).join('\n'), location: c?.address || '' });
+    return 'https://calendar.google.com/calendar/render?' + p;
+  }
+  function jobChargeInfo(j, c) {
+    const price = j.price_id && S.get('gan_prices', j.price_id); const h = jobHours(j);
+    if (!price) return { amount: '', description: `עבודה · ${fmtDate(j.date)}${h ? ` · ${h} שעות` : ''}` };
+    const kids = price.per_child ? Math.max(1, (c?.children || []).length) : 1;
+    const qty = price.unit === 'hour' ? h : 1;
+    return { amount: Math.round(priceFor(c, price) * qty * kids * 100) / 100,
+      description: `${price.name} · ${fmtDate(j.date)}${price.unit === 'hour' && h ? ` · ${h} שעות` : ''}${kids > 1 ? ` · ${kids} ילדים` : ''}` };
+  }
+
+  function jobSheet(id) {
+    const j = S.get('gan_jobs', id); if (!j) return;
+    const c = S.get('gan_clients', j.client_id); const w = j.worker_id && S.get('gan_workers', j.worker_id);
+    const h = jobHours(j); const running = j.actual_start && !j.actual_end;
+    const charged = j.charge_id && S.get('gan_charges', j.charge_id);
+    const ci = jobChargeInfo(j, c);
+    const open = j.status !== 'done' && j.status !== 'cancelled';
+    openSheet(`<h2>${esc(c?.name || 'עבודה')}</h2>
+      <div class="card">
+        <div class="kv"><span>מתי</span><span>${esc(jobDetails(j))}</span></div>
+        <div class="kv"><span>מי עובדת</span><span>${esc(workerName(j.worker_id))}</span></div>
+        ${c?.address ? `<div class="kv"><span>כתובת</span><a target="_blank" href="https://waze.com/ul?q=${encodeURIComponent(c.address)}">${esc(c.address)}</a></div>` : ''}
+        <div class="kv"><span>סטטוס</span><span class="badge ${STATUS_COLOR[j.status] || ''}">${STATUS[j.status] || ''}</span></div>
+        ${j.actual_start ? `<div class="kv"><span>שעון נוכחות</span><span>${hhmm(j.actual_start)} – ${j.actual_end ? hhmm(j.actual_end) : '<b id="tick"></b>'}</span></div>` : ''}
+        ${h && !running ? `<div class="kv"><span>שעות</span><b>${h}</b></div>` : ''}
+        ${w && j.status === 'done' ? `<div class="kv"><span>מגיע ל${esc(w.name)}</span><b>${money(jobPay(j))}</b></div>` : ''}
+        ${j.notes ? `<div class="kv"><span>הערות</span><span>${esc(j.notes)}</span></div>` : ''}
+      </div>
+      ${open ? `<div class="actions">${running ? '<button class="btn coral" data-stop>⏹ סיימתי</button>' : '<button class="btn" data-start>▶️ התחלתי</button>'}<button class="btn secondary" data-done>✓ סמן שבוצע</button></div>` : ''}
+      ${j.status === 'done' && c && !charged ? `<div class="actions"><button class="btn coral" data-charge>🧾 חיוב הלקוח${ci.amount ? ' · ' + money(ci.amount) : ''}</button></div>
+        ${c.kind === 'monthly' ? '<p class="hint">ללקוח קבוע חודשי בדרך כלל לא צריך חיוב נפרד – החיוב החודשי מכסה.</p>' : ''}` : ''}
+      ${charged ? `<p class="hint">✓ חויב: ${esc(charged.description)} · ${money(charged.amount)}</p>` : ''}
+      <div class="actions"><button class="btn wa" data-client>📱 אישור ללקוח</button>${w ? `<button class="btn wa" data-worker>📱 שיבוץ ל${esc(w.name)}</button>` : ''}</div>
+      <div class="actions"><button class="btn secondary" data-gcal>📅 ליומן גוגל</button><button class="btn secondary" data-dup>⧉ לשבוע הבא</button><button class="btn secondary" data-edit>✏️ עריכה</button></div>
+      ${open ? '<div class="actions"><button class="btn danger" data-cancel>ביטול העבודה</button></div>' : ''}`,
+      (el, close) => {
+        const on = (sel, fn) => { const b = $(sel, el); if (b) b.onclick = fn; };
+        const cur = () => S.get('gan_jobs', id);
+        const reopen = () => close(() => jobSheet(id));
+        const tick = $('#tick', el);
+        if (tick) { const f = () => { if (!document.body.contains(tick)) return clearInterval(iv); const m = Math.max(0, Math.floor((Date.now() - new Date(j.actual_start)) / 60000)); tick.textContent = `⏱️ ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }; const iv = setInterval(f, 15000); f(); }
+        on('[data-start]', () => { S.put('gan_jobs', { ...cur(), actual_start: new Date().toISOString(), actual_end: null, hours: null, status: 'active' }); reopen(); });
+        on('[data-stop]', () => { const r = { ...cur(), actual_end: new Date().toISOString(), status: 'done' }; r.hours = Math.round((new Date(r.actual_end) - new Date(r.actual_start)) / 36e5 * 100) / 100; r.worker_pay = calcWorkerPay(r); S.put('gan_jobs', r); reopen(); });
+        on('[data-done]', () => { const r = { ...cur(), status: 'done' }; r.hours = jobHours(r) || null; r.worker_pay = calcWorkerPay(r); S.put('gan_jobs', r); reopen(); });
+        on('[data-cancel]', () => close(() => confirmSheet('לבטל את העבודה?', 'ביטול העבודה', () => { S.put('gan_jobs', { ...cur(), status: 'cancelled' }); toast('בוטל'); })));
+        on('[data-charge]', () => close(() => chargeForm({ client_id: j.client_id, prefill: { ...ci, date: j.date }, jobId: id })));
+        on('[data-client]', () => close(() => compose({ client: c, key: 'booking', vars: { 'פרטים': jobDetails(j) + (w ? `, תגיע ${w.name}` : '') } })));
+        on('[data-worker]', () => close(() => compose({ client: c, key: 'worker', phone: w.phone, email: '',
+          vars: { 'שם_עובדת': w.name, 'פרטים': jobDetails(j), 'כתובת': c?.address || '', 'הערות': [j.notes, c && childNames(c) ? 'ילדים: ' + childNames(c) : ''].filter(Boolean).join('\n') } })));
+        on('[data-gcal]', () => window.open(gcalUrl(j, c, w), '_blank'));
+        on('[data-dup]', () => { const n = S.put('gan_jobs', { client_id: j.client_id, worker_id: j.worker_id, price_id: j.price_id, notes: j.notes, start_time: j.start_time, end_time: j.end_time, date: addDays(j.date, 7), status: 'planned' });
+          close(() => { toast('שוכפל לשבוע הבא ✓'); jobSheet(n.id); }); });
+        on('[data-edit]', () => close(() => jobForm({ id })));
+      });
+  }
+
+  function dupWeek(ws) {
+    const we = addDays(ws, 6);
+    const src = jobs().filter(j => j.date >= ws && j.date <= we && j.status !== 'cancelled');
+    if (!src.length) return toast('אין עבודות בשבוע הזה');
+    const key = j => `${j.client_id}|${j.date}|${j.start_time || ''}|${j.worker_id || ''}`;
+    const exist = new Set(jobs().map(key));
+    const todo = src.map(j => ({ client_id: j.client_id, worker_id: j.worker_id, price_id: j.price_id, notes: j.notes, start_time: j.start_time, end_time: j.end_time, date: addDays(j.date, 7), status: 'planned' })).filter(j => !exist.has(key(j)));
+    if (!todo.length) return toast('השבוע הבא כבר מכיל את העבודות האלה');
+    confirmSheet(`להעתיק ${todo.length} עבודות לשבוע הבא?`, 'העתקה', () => { todo.forEach(j => S.put('gan_jobs', j)); toast(`הועתקו ${todo.length} עבודות ✓`); history.replaceState(null, '', '#/journal?d=' + addDays(ws, 7)); render(); }, false);
+  }
+
+  views.workers = () => {
+    const list = workers();
+    return `<div class="list">${list.length ? list.map(w => { const b = workerBalance(w.id); return `<div class="row" data-go="#/worker/${w.id}"><div class="avatar" style="background:var(--mint-soft);color:var(--mint)">${esc(initials(w.name))}</div>
+      <div class="main"><div class="title">${esc(w.name)}${w.active === false ? ' <span class="badge">לא פעילה</span>' : ''}</div><div class="sub">${money(w.rate)} ${w.pay_type === 'job' ? 'לעבודה' : 'לשעה'}</div></div>
+      <div class="end ${b > 0.009 ? 'debt' : ''}">${b > 0.009 ? 'מגיע ' + money(b) : ''}</div></div>`; }).join('') : '<div class="empty">עדיין אין עובדות</div>'}</div>
+      <button class="btn block" data-act="worker">+ עובדת חדשה</button>`;
+  };
+  views.worker = (q, id) => {
+    const w = S.get('gan_workers', id); if (!w) return '<div class="empty">העובדת לא נמצאה</div>';
+    const mk = q.get('m') || monthKey();
+    const wj = jobs().filter(j => j.worker_id === id && monthKey(j.date) === mk && j.status !== 'cancelled').sort((a, b) => b.date.localeCompare(a.date) || (b.start_time || '').localeCompare(a.start_time || ''));
+    const done = wj.filter(j => j.status === 'done');
+    const hours = done.reduce((s, j) => s + jobHours(j), 0); const pay = done.reduce((s, j) => s + jobPay(j), 0);
+    const pays = S.all('gan_worker_payments').filter(p => p.worker_id === id && monthKey(p.date) === mk).sort((a, b) => b.date.localeCompare(a.date));
+    const bal = workerBalance(id);
+    return `<div class="card"><div style="display:flex;gap:12px;align-items:center">
+        <div class="avatar" style="width:52px;height:52px;font-size:20px;background:var(--mint-soft);color:var(--mint)">${esc(initials(w.name))}</div>
+        <div style="flex:1"><div style="font-size:20px;font-weight:700">${esc(w.name)}</div><div class="sub">${money(w.rate)} ${w.pay_type === 'job' ? 'לעבודה' : 'לשעה'}</div></div>
+        <button class="btn secondary small" data-act="editWorker" data-id="${id}">✏️ עריכה</button></div>
+        ${w.phone ? `<div class="kv" style="margin-top:10px"><span>טלפון</span><a href="tel:${esc(w.phone)}">${esc(w.phone)}</a></div>` : ''}
+        ${w.notes ? `<div class="kv"><span>הערות</span><span>${esc(w.notes)}</span></div>` : ''}</div>
+      <div class="stat ${bal > 0.009 ? 'coral' : 'mint'}" style="margin-bottom:12px"><div class="label">${bal > 0.009 ? 'מגיע לה (סה״כ)' : 'אין יתרה לתשלום'}</div><div class="value">${money(Math.max(0, bal))}</div></div>
+      <div class="actions" style="margin-top:0;margin-bottom:12px"><button class="btn" data-act="workerPay" data-id="${id}" data-amount="${Math.max(0, Math.round(bal * 100) / 100)}">💸 תשלום לעובדת</button>
+        <button class="btn wa" data-act="workerMsg" data-id="${id}">📱 הודעה</button></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+        <button class="btn secondary small" data-month="${shiftMonth(mk, -1)}">→</button><b style="flex:1;text-align:center">${monthName(mk)}</b>
+        <button class="btn secondary small" data-month="${shiftMonth(mk, 1)}">←</button></div>
+      <div class="grid2" style="margin-bottom:12px"><div class="stat lilac"><div class="label">שעות שבוצעו</div><div class="value">${Math.round(hours * 100) / 100}</div></div>
+        <div class="stat sun"><div class="label">שכר החודש</div><div class="value">${money(pay)}</div></div></div>
+      <h3>עבודות</h3><div class="list">${wj.length ? wj.map(j => jobRow(j, true)).join('') : '<div class="empty">אין עבודות בחודש הזה</div>'}</div>
+      <h3>תשלומים לעובדת</h3><div class="list">${pays.length ? pays.map(p => `<div class="row" data-act="workerPay" data-id="${id}" data-pid="${p.id}"><div style="font-size:22px">💸</div>
+        <div class="main"><div class="title">${money(p.amount)}</div><div class="sub">${fmtDate(p.date)}${p.method ? ' · ' + esc(METHODS[p.method] || '') : ''}${p.notes ? ' · ' + esc(p.notes) : ''}</div></div></div>`).join('') : '<div class="empty">אין תשלומים בחודש הזה</div>'}</div>`;
+  };
+  function workerForm(id) {
+    const w = id ? { ...S.get('gan_workers', id) } : { pay_type: 'hour', active: true };
+    openSheet(`<h2>${id ? 'עריכת עובדת' : 'עובדת חדשה'}</h2><form>
+      <label class="f"><span>שם</span><input name="name" required value="${esc(w.name || '')}"></label>
+      <label class="f"><span>טלפון (לשליחת שיבוצים בוואטסאפ)</span><input name="phone" inputmode="tel" value="${esc(w.phone || '')}"></label>
+      <div class="inline"><label class="f"><span>אופן תשלום</span><select name="pay_type">${Object.entries(PAY_TYPES).map(([k, l]) => `<option value="${k}" ${w.pay_type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="f"><span>סכום (₪)</span><input name="rate" inputmode="decimal" value="${esc(w.rate ?? '')}"></label></div>
+      <label class="f"><span>הערות</span><input name="notes" value="${esc(w.notes || '')}"></label>
+      <label class="check"><input type="checkbox" name="active" ${w.active !== false ? 'checked' : ''}> פעילה (מופיעה בשיבוץ)</label>
+      <div class="actions"><button class="btn" type="submit">שמירה</button>${id ? '<button type="button" class="btn danger" id="del">מחיקה</button>' : ''}</div></form>`,
+      (el, close) => {
+        const form = $('form', el);
+        form.onsubmit = e => { e.preventDefault(); const f = formData(form);
+          const saved = S.put('gan_workers', { ...w, ...f, rate: num(f.rate), active: form.active.checked });
+          close(() => { toast('נשמר ✓'); if (!id) go('#/worker/' + saved.id); }); };
+        if (id) $('#del', el).onclick = () => close(() => confirmSheet(`למחוק את ${w.name}? העבודות שלה יישארו ביומן.`, 'מחיקה', () => { S.remove('gan_workers', id); go('#/workers'); toast('נמחק'); }));
+      });
+  }
+  function workerPayForm(workerId, pid, amount) {
+    const p = pid ? { ...S.get('gan_worker_payments', pid) } : { worker_id: workerId, date: todayISO(), method: 'cash', amount: amount || '' };
+    openSheet(`<h2>💸 ${pid ? 'עריכת תשלום' : 'תשלום ל' + esc((S.get('gan_workers', workerId) || {}).name || '')}</h2><form>
+      <div class="inline"><label class="f"><span>סכום (₪)</span><input name="amount" inputmode="decimal" required value="${esc(p.amount ?? '')}"></label>
+        <label class="f"><span>תאריך</span><input type="date" name="date" required value="${esc(p.date)}"></label></div>
+      <label class="f"><span>אמצעי</span><select name="method">${Object.entries(METHODS).map(([k, l]) => `<option value="${k}" ${p.method === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>הערות</span><input name="notes" value="${esc(p.notes || '')}"></label>
+      <div class="actions"><button class="btn" type="submit">שמירה</button>${pid ? '<button type="button" class="btn danger" id="del">מחיקה</button>' : ''}</div></form>`,
+      (el, close) => {
+        const form = $('form', el);
+        form.onsubmit = e => { e.preventDefault(); const f = formData(form); S.put('gan_worker_payments', { ...p, ...f, amount: num(f.amount) }); close(() => toast('נשמר ✓')); };
+        if (pid) $('#del', el).onclick = () => close(() => confirmSheet('למחוק את התשלום?', 'מחיקה', () => { S.remove('gan_worker_payments', pid); toast('נמחק'); }));
+      });
   }
 
   // ---------- פעולות ----------
@@ -813,6 +1060,13 @@
       case 'msg': { const c = id ? S.get('gan_clients', id) : null; if (c) return compose({ client: c, key: 'general' });
         return openSheet(`<h2>הודעה ל…</h2><select id="mc">${clientOptions()}</select><div class="actions"><button class="btn" id="ok">המשך</button></div>`,
           (el, close) => { $('#ok', el).onclick = () => { const cl = S.get('gan_clients', $('#mc', el).value); if (cl) close(() => compose({ client: cl, key: 'general' })); }; }); }
+      case 'job': return jobForm({ date: ds.date || (location.hash.match(/d=(\d{4}-\d\d-\d\d)/) || [])[1], client_id: id || currentClientId() });
+      case 'jobSheet': return jobSheet(id);
+      case 'dupWeek': return dupWeek(ds.ws);
+      case 'worker': return workerForm();
+      case 'editWorker': return workerForm(id);
+      case 'workerPay': return workerPayForm(id, ds.pid, num(ds.amount));
+      case 'workerMsg': { const w = S.get('gan_workers', id); return compose({ client: { name: w.name }, key: 'general', phone: w.phone, email: '' }); }
       case 'editPrice': return priceForm(id);
       case 'sendPriceList': return sendPriceList();
       case 'business': return businessForm();
@@ -830,8 +1084,9 @@
   function currentClientId() { const m = location.hash.match(/^#\/client\/([\w-]+)/); return m ? m[1] : undefined; }
 
   // ---------- ניתוב ----------
-  const TABS = [['#/', '🏠', 'בית'], ['#/clients', '👪', 'לקוחות'], ['#/money', '💰', 'כסף'], ['#/docs', '📄', 'מסמכים'], ['#/more', '⚙️', 'עוד']];
-  const TITLES = { home: 'ניהול הגן', clients: 'לקוחות', client: 'כרטיס לקוח', money: 'כסף', docs: 'מסמכים', prices: 'מחירון', more: 'עוד' };
+  const TABS = [['#/', '🏠', 'בית'], ['#/journal', '📅', 'יומן'], ['#/clients', '👪', 'לקוחות'], ['#/money', '💰', 'כסף'], ['#/more', '⚙️', 'עוד']];
+  const TITLES = { home: 'ניהול הגן', journal: 'יומן', clients: 'לקוחות', client: 'כרטיס לקוח', money: 'כסף', docs: 'מסמכים', prices: 'מחירון', more: 'עוד', workers: 'עובדות', worker: 'כרטיס עובדת' };
+  const UNDER_MORE = ['docs', 'prices', 'workers', 'worker'];
   function parse() {
     const h = location.hash.slice(1) || '/'; const [path, qs] = h.split('?'); const parts = path.split('/').filter(Boolean);
     return { name: parts[0] || 'home', arg: parts[1], q: new URLSearchParams(qs || '') };
@@ -843,15 +1098,16 @@
     const scroll = window.scrollY;
     main.innerHTML = v(q, arg);
     $('#title').textContent = TITLES[name] || 'ניהול הגן';
-    $('#back').style.display = ['client', 'prices'].includes(name) ? '' : 'none';
+    $('#back').style.display = ['client', ...UNDER_MORE].includes(name) ? '' : 'none';
     $$('nav.tabs a', app).forEach(a => {
-      const t = a.getAttribute('href'); const on = t === '#/' ? name === 'home' : ('#/' + name).startsWith(t) || (name === 'client' && t === '#/clients') || (name === 'prices' && t === '#/more');
+      const t = a.getAttribute('href'); const on = t === '#/' ? name === 'home' : t === '#/' + name || (name === 'client' && t === '#/clients') || (UNDER_MORE.includes(name) && t === '#/more');
       a.classList.toggle('on', on);
     });
     if (name === 'clients') mountClients(main, q);
     if (name === 'more') mountMore(main);
     $$('[data-tab]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('tab', b.dataset.tab); p.delete('noreceipt'); history.replaceState(null, '', `#/${name}${arg ? '/' + arg : ''}?${p}`); render(); });
-    $$('[data-month]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('m', b.dataset.month); history.replaceState(null, '', `#/${name}?${p}`); render(); });
+    $$('[data-month]', main).forEach(b => b.onclick = () => { const p = new URLSearchParams(q); p.set('m', b.dataset.month); history.replaceState(null, '', `#/${name}${arg ? '/' + arg : ''}?${p}`); render(); });
+    $$('[data-day]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/journal?d=${b.dataset.day}`); render(); });
     $$('[data-dkind]', main).forEach(b => b.onclick = () => { history.replaceState(null, '', `#/docs?kind=${b.dataset.dkind}`); render(); });
     if (keepFocus || render.lastName === name + arg) window.scrollTo(0, scroll); else window.scrollTo(0, 0);
     render.lastName = name + arg;
