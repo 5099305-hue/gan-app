@@ -2,7 +2,7 @@
 // כל שינוי נשמר מיד בטלפון (localStorage) ונכנס לתור יציאה. הסנכרון דוחף את התור ומושך שינויים מהשרת.
 (function () {
   const TABLES = ['gan_settings', 'gan_clients', 'gan_prices', 'gan_charges', 'gan_payments', 'gan_docs',
-    'gan_workers', 'gan_jobs', 'gan_worker_payments', 'gan_expenses'];
+    'gan_workers', 'gan_jobs', 'gan_worker_payments', 'gan_expenses', 'gan_notes'];
   const BUCKET = 'gan-receipts';
 
   // תור קבצים (צילומי קבלות) ב-IndexedDB: נשמרים בטלפון ועולים לענן כשיש אינטרנט

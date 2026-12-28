@@ -234,3 +234,7 @@ textarea.tall { min-height: 260px; }
 .roster td:first-child { width: 64px; white-space: nowrap; }
 .roster tr.today td:first-child b { color: var(--coral); }
 .roster .rcount { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 700; min-width: 22px; text-align: center; border-radius: 10px; background: var(--coral-soft); color: var(--coral); padding: 0 6px; }
+/* v5 */
+.week.five { grid-template-columns: repeat(5, 1fr); }
+.gan-tools { margin-top: 8px; }
+.sg-list .check { align-items: flex-start; padding: 6px 0; border-bottom: 1px dashed var(--line); }
